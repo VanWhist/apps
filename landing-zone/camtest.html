@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>カメラ取り込み確認</title>
+<style>
+  :root { --bg:#111; --fg:#eee; --mut:#999; --ok:#4c4; --ng:#e55; }
+  body { margin:0; padding:12px 16px; background:var(--bg); color:var(--fg); font:15px/1.5 -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  h1 { font-size:18px; margin:0 0 8px; }
+  button, select { font-size:16px; padding:8px 12px; margin:4px 4px 4px 0; }
+  video { width:100%; max-height:55vh; background:#000; display:block; margin:8px 0; }
+  pre { background:#222; padding:8px; white-space:pre-wrap; word-break:break-all; font-size:13px; margin:6px 0; }
+  .big { font-size:22px; font-variant-numeric:tabular-nums; }
+  .ok { color:var(--ok); } .ng { color:var(--ng); } .mut { color:var(--mut); }
+</style>
+</head>
+<body>
+<h1>カメラ取り込み確認（着地点ツール用）</h1>
+<p class="mut">映像はこの端末の中だけで表示します。どこにも送りません。結果の画面をスクリーンショットしてください。長く試すときは iPad の「設定 → 画面表示と明るさ → 自動ロック」を「なし」に。</p>
+<div>
+  <button id="btnStart">1. カメラを許可して一覧を出す</button>
+  <select id="sel"></select>
+  <button id="btnOpen">2. 選んだ機器を映す</button>
+  <button id="btnStop">止める</button>
+</div>
+<pre id="info">端末：<span id="ua"></span></pre>
+<pre id="devs">（機器の一覧はまだありません）</pre>
+<video id="v" playsinline muted autoplay></video>
+<label><input type="checkbox" id="proc" checked> 着地点ツールと同じ処理（縮めて白黒にする）もして、1 コマの処理時間を測る</label>
+<div class="big">処理 <span id="procMs">-</span> ミリ秒/コマ（平均）・最長 <span id="procMax">-</span></div>
+<div class="big">経過 <span id="elapsed">0:00</span> ／ 実際のコマ数 <span id="fps">-</span> コマ/秒 ／ 最長の止まり <span id="gap">-</span> 秒</div>
+<pre id="settings">（設定はまだありません）</pre>
+<pre id="log"></pre>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var stream = null, startT = 0, frames = 0, lastFrameT = 0, maxGap = 0, winFrames = [], rafId = 0;
+  var pc = document.createElement('canvas'), pctx = pc.getContext('2d', { willReadFrequently: true }), gray = null, procSum = 0, procN = 0, procMax = 0;
+  // same work as the landing tool per frame: draw the upright region (rotated) at ~520 px, read pixels, make grey
+  function procFrame(v) {
+    if (!$('proc').checked || !v.videoWidth) return;
+    var t0 = performance.now();
+    var vw = v.videoWidth, vh = v.videoHeight, s = Math.min(1, 520 / Math.max(vw, vh));
+    var W = Math.round(vh * s), H = Math.round(vw * s);
+    if (pc.width !== W || pc.height !== H) { pc.width = W; pc.height = H; gray = new Uint8Array(W * H); }
+    pctx.setTransform(0, s, -s, 0, vh * s, 0);
+    pctx.drawImage(v, 0, 0);
+    pctx.setTransform(1, 0, 0, 1, 0, 0);
+    var px = pctx.getImageData(0, 0, W, H).data;
+    for (var i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
+    var dt = performance.now() - t0;
+    procSum += dt; procN++; procMax = Math.max(procMax, dt);
+  }
+  $('ua').textContent = navigator.userAgent + ' / secure=' + window.isSecureContext;
+
+  function log(msg) {
+    var t = new Date().toLocaleTimeString();
+    var lines = (t + ' ' + msg + '\n' + $('log').textContent).split('\n');
+    $('log').textContent = lines.slice(0, 200).join('\n'); // keep the newest 200 lines
+  }
+
+  async function listDevices() {
+    var all = await navigator.mediaDevices.enumerateDevices();
+    var vids = all.filter(function (d) { return d.kind === 'videoinput'; });
+    var sel = $('sel'), keep = sel.value; sel.innerHTML = '';
+    var lines = ['映像の機器：' + vids.length + ' 台'];
+    vids.forEach(function (d, i) {
+      var o = document.createElement('option');
+      o.value = d.deviceId; o.textContent = (i + 1) + '. ' + (d.label || '(名前なし)');
+      sel.appendChild(o);
+      lines.push((i + 1) + '. ' + (d.label || '(名前なし)') + '  id=' + d.deviceId.slice(0, 10));
+    });
+    if (keep && vids.some(function (d) { return d.deviceId === keep; })) sel.value = keep; // keep the choice
+    $('devs').textContent = lines.join('\n');
+  }
+
+  $('btnStart').onclick = async function () {
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        log('このブラウザはカメラ取り込みに対応していません（https で開いていますか）');
+        return;
+      }
+      // Labels are empty until permission is granted once.
+      var s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      s.getTracks().forEach(function (t) { t.stop(); });
+      await listDevices();
+      log('許可されました。一覧から選んで「映す」を押してください');
+    } catch (e) {
+      log('エラー：' + e.name + ' ' + e.message);
+    }
+  };
+
+  var gen = 0, wakeLock = null, opening = false, procErr = '';
+  function stop() {
+    gen++; // frame callbacks of the earlier stream stop themselves
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = null;
+    cancelAnimationFrame(rafId);
+    if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
+  }
+  $('btnStop').onclick = function () { stop(); log('止めました'); };
+
+  var asking = false;
+  async function keepAwake() {
+    if (!('wakeLock' in navigator) || wakeLock || asking) return;
+    var my = gen; asking = true;
+    try {
+      var lock = await navigator.wakeLock.request('screen');
+      if (my !== gen || !stream) { lock.release().catch(function () {}); return; } // stopped meanwhile
+      wakeLock = lock;
+      lock.addEventListener('release', function () { if (wakeLock === lock) wakeLock = null; });
+    } catch (e) { log('画面を点けたままにできません。iPad の「自動ロック」を「なし」にしてください'); }
+    finally { asking = false; }
+  }
+
+  $('btnOpen').onclick = async function () {
+    if (opening) return; // a second tap while opening
+    opening = true;
+    stop();
+    var id = $('sel').value, my = gen;
+    try {
+      var s = await navigator.mediaDevices.getUserMedia({
+        video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } },
+        audio: false
+      });
+      if (my !== gen) { s.getTracks().forEach(function (t) { t.stop(); }); log('止めました'); return; }
+      stream = s;
+      var v = $('v'); v.srcObject = stream; await v.play();
+      var tr = stream.getVideoTracks()[0];
+      var st = tr.getSettings();
+      var caps = tr.getCapabilities ? tr.getCapabilities() : {};
+      $('settings').textContent = '名前：' + tr.label + '\n設定：' + JSON.stringify(st) + '\n対応範囲：' + JSON.stringify(caps);
+      tr.onended = function () { log('映像が途切れました（ended）'); };
+      tr.onmute = function () { log('映像が止まりました（mute）'); };
+      tr.onunmute = function () { log('映像が戻りました（unmute）'); };
+      startT = performance.now(); frames = 0; lastFrameT = 0; maxGap = 0; winFrames = []; procSum = 0; procN = 0; procMax = 0;
+      countFrames(v);
+      keepAwake();
+      await listDevices();
+      log('映しています：' + tr.label);
+    } catch (e) {
+      log('エラー：' + e.name + ' ' + e.message);
+    } finally {
+      opening = false;
+    }
+  };
+
+  function onFrame(now) {
+    frames++;
+    if (lastFrameT) maxGap = Math.max(maxGap, (now - lastFrameT) / 1000);
+    lastFrameT = now;
+    winFrames.push(now);
+    while (winFrames.length && now - winFrames[0] > 2000) winFrames.shift();
+  }
+
+  function countFrames(v) {
+    var my = gen;
+    if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+      var cb = function (now) {
+        if (my !== gen || !stream) return;
+        v.requestVideoFrameCallback(cb); // first, so an error below cannot stop the count
+        onFrame(now);
+        try { procFrame(v); procErr = ''; } catch (e) { if (procErr !== e.message) { procErr = e.message; log('処理でエラー：' + e.message); } }
+      };
+      v.requestVideoFrameCallback(cb);
+      log('コマ数は requestVideoFrameCallback で数えています');
+    } else {
+      log('requestVideoFrameCallback なし：コマ数は画面の更新回数（目安）');
+      var lastTime = -1;
+      var loop = function (now) {
+        if (my !== gen) return;
+        rafId = requestAnimationFrame(loop);
+        if (v.currentTime !== lastTime) {
+          lastTime = v.currentTime; onFrame(now);
+          try { procFrame(v); procErr = ''; } catch (e) { if (procErr !== e.message) { procErr = e.message; log('処理でエラー：' + e.message); } }
+        }
+      };
+      rafId = requestAnimationFrame(loop);
+    }
+  }
+
+  setInterval(function () {
+    if (!stream) return;
+    var now = performance.now();
+    var sec = Math.floor((now - startT) / 1000);
+    $('elapsed').textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    // count against the clock, so a frozen picture shows 0 and a growing stop
+    while (winFrames.length && now - winFrames[0] > 2000) winFrames.shift();
+    $('fps').textContent = (winFrames.length / 2).toFixed(1);
+    var stall = lastFrameT ? (now - lastFrameT) / 1000 : (now - startT) / 1000;
+    $('gap').textContent = Math.max(maxGap, stall).toFixed(2) + (stall > 1 ? '（いま ' + stall.toFixed(0) + ' 秒止まっています）' : '');
+    $('procMs').textContent = procN ? (procSum / procN).toFixed(1) : '-';
+    $('procMax').textContent = procN ? procMax.toFixed(0) : '-';
+  }, 500);
+
+  navigator.mediaDevices && navigator.mediaDevices.addEventListener && navigator.mediaDevices.addEventListener('devicechange', function () {
+    log('機器の抜き差しがありました');
+    listDevices().catch(function (e) { log('一覧を出せません：' + e.name); });
+  });
+  document.addEventListener('visibilitychange', function () {
+    log('画面の表示：' + document.visibilityState);
+    if (document.visibilityState === 'visible' && stream) keepAwake();
+  });
+})();
+</script>
+</body>
+</html>
