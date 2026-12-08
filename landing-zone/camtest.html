@@ -18,7 +18,7 @@
 </head>
 <body>
 <h1>カメラ取り込み確認（着地点ツール用）</h1>
-<p class="mut">映像はこの端末の中だけで表示します。どこにも送りません。結果の画面をスクリーンショットしてください。長く試すときは iPad の「設定 → 画面表示と明るさ → 自動ロック」を「なし」に。</p>
+<p class="mut">映像はこの端末の中だけで表示します。どこにも送りません。結果の画面をスクリーンショットしてください。長く試すときは iPad の「設定 → 画面表示と明るさ → 自動ロック」を「なし」に。<br>長く切れても自動でつなぎ直せるように、Safari の「カメラ」をこのサイトだけ「許可」にしてください（アドレス欄の左のボタン → … → Web サイトの設定 → カメラ）。「確認」のままだと、1 分以上切れたあとに許可の確認が出て、タップするまで戻らないことがあります。</p>
 <div>
   <button id="btnStart">1. カメラを許可して一覧を出す</button>
   <select id="sel"></select>
@@ -29,15 +29,19 @@
 <pre id="devs">（機器の一覧はまだありません）</pre>
 <video id="v" playsinline muted autoplay></video>
 <label><input type="checkbox" id="proc" checked> 着地点ツールと同じ処理（縮めて白黒にする）もして、1 コマの処理時間を測る</label>
+<div class="big">切れた回数 <span id="outN">0</span> ／ 切れていた合計 <span id="outSum">0 秒</span> ／ いちばん長い <span id="outMax">0 秒</span></div>
+<div class="big ng" id="feedMsg"></div>
 <div class="big">処理 <span id="procMs">-</span> ミリ秒/コマ（平均）・最長 <span id="procMax">-</span></div>
 <div class="big">経過 <span id="elapsed">0:00</span> ／ 実際のコマ数 <span id="fps">-</span> コマ/秒 ／ 最長の止まり <span id="gap">-</span> 秒</div>
 <pre id="settings">（設定はまだありません）</pre>
+<p class="mut">映像なしの判定（変換器からカメラの HDMI を抜いたときの数字を見ます）：<span id="picNum">-</span></p>
 <pre id="log"></pre>
+<script src="feed.js"></script>
 <script>
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var stream = null, startT = 0, frames = 0, lastFrameT = 0, maxGap = 0, winFrames = [], rafId = 0;
+  var startT = 0, frames = 0, lastFrameT = 0, maxGap = 0, winFrames = [], rafId = 0;
   var pc = document.createElement('canvas'), pctx = pc.getContext('2d', { willReadFrequently: true }), gray = null, procSum = 0, procN = 0, procMax = 0;
   // same work as the landing tool per frame: draw the upright region (rotated) at ~520 px, read pixels, make grey
   function procFrame(v) {
@@ -63,13 +67,14 @@
   }
 
   async function listDevices() {
-    var all = await navigator.mediaDevices.enumerateDevices();
-    var vids = all.filter(function (d) { return d.kind === 'videoinput'; });
+    showDevices((await navigator.mediaDevices.enumerateDevices()).filter(function (d) { return d.kind === 'videoinput'; }));
+  }
+  function showDevices(vids) {
     var sel = $('sel'), keep = sel.value; sel.innerHTML = '';
     var lines = ['映像の機器：' + vids.length + ' 台'];
     vids.forEach(function (d, i) {
       var o = document.createElement('option');
-      o.value = d.deviceId; o.textContent = (i + 1) + '. ' + (d.label || '(名前なし)');
+      o.value = d.deviceId; o.dataset.label = d.label; o.textContent = (i + 1) + '. ' + (d.label || '(名前なし)');
       sel.appendChild(o);
       lines.push((i + 1) + '. ' + (d.label || '(名前なし)') + '  id=' + d.deviceId.slice(0, 10));
     });
@@ -83,72 +88,74 @@
         log('このブラウザはカメラ取り込みに対応していません（https で開いていますか）');
         return;
       }
-      // Labels are empty until permission is granted once.
-      var s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      s.getTracks().forEach(function (t) { t.stop(); });
-      await listDevices();
+      showDevices(await link.list()); // names are empty until permission is granted once
       log('許可されました。一覧から選んで「映す」を押してください');
     } catch (e) {
       log('エラー：' + e.name + ' ' + e.message);
     }
   };
 
-  var gen = 0, wakeLock = null, opening = false, procErr = '';
+  var gen = 0, wakeLock = null, procErr = '', pic = LZFeed.picture(), out = LZFeed.outages([], onOutage), stallFrom = 0, lastMsg = '';
+  var STALL_MS = 20000; // same as the landing tool
+  function clock(ms) { return new Date(ms).toLocaleTimeString(); }
+  function onOutage(what, g) {
+    if (what === 'out') log('切れました（' + clock(g.from) + ' から）：' + g.why);
+    else log((what === 'back' ? '戻りました' : '切れたまま止めました') + '：' + clock(g.from) + ' から ' + LZFeed.fmtDur(g.to - g.from) + '（' + g.why + '）');
+  }
+  var link = LZFeed.camera({
+    onStream: function (s, tr, again) {
+      var v = $('v'); v.srcObject = s;
+      v.play().catch(function (e) { log('再生できません：' + e.name); });
+      var caps = tr.getCapabilities ? tr.getCapabilities() : {};
+      $('settings').textContent = '名前：' + tr.label + '\n設定：' + JSON.stringify(tr.getSettings()) + '\n対応範囲：' + JSON.stringify(caps);
+      tr.onmute = function () { log('映像が止まりました（mute）'); };
+      tr.onunmute = function () { log('映像が戻りました（unmute）'); };
+      gen++; pic.reset(); lastFrameT = 0; winFrames = []; openedT = performance.now(); stallFrom = 0;
+      countFrames(v);
+      listDevices().catch(function () {});
+      log((again ? '自動でつなぎ直しました：' : '映しています：') + tr.label);
+    },
+    onLost: function (why) { out.bad(Date.now(), why); },
+    onChange: function () {
+      var m = link.error;
+      if (m && m !== lastMsg) log('開けません：' + m);
+      lastMsg = m;
+    }
+  });
+  var openedT = 0, blankFrom = 0;
   function stop() {
     gen++; // frame callbacks of the earlier stream stop themselves
-    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-    stream = null;
+    link.stop(); out.stop(Date.now());
     cancelAnimationFrame(rafId);
     if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
   }
   $('btnStop').onclick = function () { stop(); log('止めました'); };
 
-  var asking = false;
+  var asking = false, lockMsg = false;
   async function keepAwake() {
     if (!('wakeLock' in navigator) || wakeLock || asking) return;
-    var my = gen; asking = true;
+    asking = true;
     try {
       var lock = await navigator.wakeLock.request('screen');
-      if (my !== gen || !stream) { lock.release().catch(function () {}); return; } // stopped meanwhile
+      if (!link.wanted()) { lock.release().catch(function () {}); return; } // stopped meanwhile
       wakeLock = lock;
       lock.addEventListener('release', function () { if (wakeLock === lock) wakeLock = null; });
-    } catch (e) { log('画面を点けたままにできません。iPad の「自動ロック」を「なし」にしてください'); }
+    } catch (e) { if (!lockMsg) { lockMsg = true; log('画面を点けたままにできません。iPad の「自動ロック」を「なし」にしてください'); } }
     finally { asking = false; }
   }
 
-  $('btnOpen').onclick = async function () {
-    if (opening) return; // a second tap while opening
-    opening = true;
+  $('btnOpen').onclick = function () {
+    var o = $('sel').options[$('sel').selectedIndex];
     stop();
-    var id = $('sel').value, my = gen;
-    try {
-      var s = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } },
-        audio: false
-      });
-      if (my !== gen) { s.getTracks().forEach(function (t) { t.stop(); }); log('止めました'); return; }
-      stream = s;
-      var v = $('v'); v.srcObject = stream; await v.play();
-      var tr = stream.getVideoTracks()[0];
-      var st = tr.getSettings();
-      var caps = tr.getCapabilities ? tr.getCapabilities() : {};
-      $('settings').textContent = '名前：' + tr.label + '\n設定：' + JSON.stringify(st) + '\n対応範囲：' + JSON.stringify(caps);
-      tr.onended = function () { log('映像が途切れました（ended）'); };
-      tr.onmute = function () { log('映像が止まりました（mute）'); };
-      tr.onunmute = function () { log('映像が戻りました（unmute）'); };
-      startT = performance.now(); frames = 0; lastFrameT = 0; maxGap = 0; winFrames = []; procSum = 0; procN = 0; procMax = 0;
-      countFrames(v);
-      keepAwake();
-      await listDevices();
-      log('映しています：' + tr.label);
-    } catch (e) {
-      log('エラー：' + e.name + ' ' + e.message);
-    } finally {
-      opening = false;
-    }
+    out.clear(Date.now()); startT = performance.now(); frames = 0; maxGap = 0; procSum = 0; procN = 0; procMax = 0; lastMsg = '';
+    link.start(o ? { id: o.value, label: o.dataset.label } : { id: '' });
+    keepAwake();
   };
 
   function onFrame(now) {
+    var st = pic.check($('v'), now);
+    if (st === 'none') out.bad(Date.now(), pic.why);
+    if (st === 'ok') out.good(Date.now());
     frames++;
     if (lastFrameT) maxGap = Math.max(maxGap, (now - lastFrameT) / 1000);
     lastFrameT = now;
@@ -160,7 +167,7 @@
     var my = gen;
     if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
       var cb = function (now) {
-        if (my !== gen || !stream) return;
+        if (my !== gen || !link.live()) return;
         v.requestVideoFrameCallback(cb); // first, so an error below cannot stop the count
         onFrame(now);
         try { procFrame(v); procErr = ''; } catch (e) { if (procErr !== e.message) { procErr = e.message; log('処理でエラー：' + e.message); } }
@@ -171,7 +178,7 @@
       log('requestVideoFrameCallback なし：コマ数は画面の更新回数（目安）');
       var lastTime = -1;
       var loop = function (now) {
-        if (my !== gen) return;
+        if (my !== gen || !link.live()) return;
         rafId = requestAnimationFrame(loop);
         if (v.currentTime !== lastTime) {
           lastTime = v.currentTime; onFrame(now);
@@ -183,14 +190,36 @@
   }
 
   setInterval(function () {
-    if (!stream) return;
+    var r = LZFeed.summary(out.list, 0, Date.now()), msg = '';
+    $('outN').textContent = r.n; $('outSum').textContent = LZFeed.fmtDur(r.ms);
+    $('outMax').textContent = LZFeed.fmtDur(Math.max.apply(null, [0].concat(r.items.map(function (g) { return (g.to === null ? Date.now() : g.to) - g.from; }))));
+    if (pic.last) $('picNum').textContent = '明るさ・色の幅 ' + pic.last.range + '（8 以下で変わった画素 1% 未満なら単色）・変わった画素 ' + (pic.last.changed * 100).toFixed(2) + '%（0.02% 以下で同じ絵）・判定 ' + pic.state;
+    if (link.wanted()) msg = out.open() ? '映像が切れています：' + (link.live() && pic.why || out.open().why) + '。' + link.describe() : link.live() ? (pic.state === 'none' ? pic.why : '') : link.describe();
+    else if (link.error) msg = '開けません：' + link.error;
+    $('feedMsg').textContent = msg;
+    if (!link.wanted()) return;
+    if (!msg && link.live() && !lastFrameT && performance.now() - openedT > LZFeed.OUT_MS) $('feedMsg').textContent = 'カメラは開きましたが、コマが来ません（ケーブル・変換器）';
+    keepAwake();
     var now = performance.now();
     var sec = Math.floor((now - startT) / 1000);
     $('elapsed').textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
     // count against the clock, so a frozen picture shows 0 and a growing stop
     while (winFrames.length && now - winFrames[0] > 2000) winFrames.shift();
     $('fps').textContent = (winFrames.length / 2).toFixed(1);
-    var stall = lastFrameT ? (now - lastFrameT) / 1000 : (now - startT) / 1000;
+    var stall = !link.live() ? 0 : (now - (lastFrameT || openedT)) / 1000;
+    if (link.live() && stall * 1000 > LZFeed.OUT_MS) {
+      var hidden = document.visibilityState === 'hidden';
+      out.bad(Date.now(), hidden ? '画面が隠れていた' : 'コマが来ない');
+      if (hidden) stallFrom = 0;
+      else {
+        if ($('v').paused) $('v').play().catch(function () {});
+        if (!stallFrom) stallFrom = now;
+        else if (now - stallFrom > STALL_MS) { stallFrom = 0; link.reopen('コマが来ない'); }
+      }
+    } else stallFrom = 0;
+    if (pic.state !== 'none') blankFrom = 0;
+    else if (!blankFrom) blankFrom = now;
+    else if (now - blankFrom > LZFeed.BLANK_MS) { blankFrom = 0; link.reopen(pic.why); }
     $('gap').textContent = Math.max(maxGap, stall).toFixed(2) + (stall > 1 ? '（いま ' + stall.toFixed(0) + ' 秒止まっています）' : '');
     $('procMs').textContent = procN ? (procSum / procN).toFixed(1) : '-';
     $('procMax').textContent = procN ? procMax.toFixed(0) : '-';
@@ -202,7 +231,7 @@
   });
   document.addEventListener('visibilitychange', function () {
     log('画面の表示：' + document.visibilityState);
-    if (document.visibilityState === 'visible' && stream) keepAwake();
+    if (document.visibilityState === 'visible' && link.wanted()) keepAwake();
   });
 })();
 </script>

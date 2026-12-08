@@ -1,13 +1,13 @@
 /*
  * Keeps the landing tool usable with no network at the course side:
- * the page and its two scripts are stored on the device the first time
+ * the page and its scripts are stored on the device the first time
  * the page is opened with a connection, and served from there afterwards.
- * Change VERSION whenever index.html / detector.js / geometry.js change,
+ * Change VERSION whenever index.html / detector.js / geometry.js / feed.js change,
  * so the device picks up the new files the next time it is online.
  * Nothing is sent anywhere; only these same-origin files are cached.
  */
-var VERSION = 'lz-2026-12-07a';
-var FILES = ['./', './index.html', './detector.js', './geometry.js'];
+var VERSION = 'lz-2026-12-08a';
+var FILES = ['./', './index.html', './detector.js', './geometry.js', './feed.js'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));

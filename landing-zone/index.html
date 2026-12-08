@@ -76,7 +76,8 @@
       <button id="btnStop" class="warn">止める</button>
       <label><input type="checkbox" id="showLive" checked> 映像を表示</label>
     </div>
-    <p class="note">映像と写真はこの端末の中だけで使います。どこにも送りません。画面は自動で消えないようにします（対応する端末のみ）。</p>
+    <p class="note">映像と写真はこの端末の中だけで使います。どこにも送りません。iPad の「設定 → 画面表示と明るさ → 自動ロック」を「なし」にしてください（画面が消えると記録が止まります）。</p>
+    <p class="note">長く切れても自動でつなぎ直せるように、Safari の「カメラ」をこのサイトだけ「許可」にしてください（アドレス欄の左のボタン → … → Web サイトの設定 → カメラ）。「確認」のままだと、1 分以上切れたあとに許可の確認が出て、タップするまで戻らないことがあります。</p>
   </div>
   <canvas id="live" width="540" height="960"></canvas>
   <p class="note" id="liveNote"></p>
@@ -142,6 +143,7 @@
     </div>
     <p class="note">区切りを入れると、結果は「最後の区切りから後」を数えます。間違った検出は「消す」で外せます（あとで戻せます）。</p>
   </div>
+  <div id="gapList"></div>
   <div id="logList"></div>
   <div class="card">
     <div class="row">
@@ -168,6 +170,7 @@
 
 <script src="geometry.js"></script>
 <script src="detector.js"></script>
+<script src="feed.js"></script>
 <script>
 (function () {
   'use strict';
@@ -189,11 +192,13 @@
   var S = load('lz.settings.v1', null) || { rot: 1, laneNames: ['画面左のコース', '画面右のコース'], laneOffset: null, zones: [newZone('第1エア'), newZone('第2エア')] };
   var LOG = load('lz.landings.v1', []);
   var MARKS = load('lz.marks.v1', []);
+  var OUT = LZFeed.outages(load('lz.gaps.v1', []), onOutage); // times with no usable picture
+  function saveGaps() { return save('lz.gaps.v1', OUT.list); }
   function saveSettings() { return save('lz.settings.v1', S); }
   function saveLog() { return save('lz.landings.v1', LOG); }
 
   // ---------- status ----------
-  var statusMsg = '停止中', statusErr = false, storageErr = '', storageErrKey = '';
+  var noLockFrom = 0, statusMsg = '停止中', statusErr = false, storageErr = '', storageErrKey = '';
   function setStatus(msg, err) { statusMsg = msg; statusErr = !!err; renderStatus(); }
   function renderStatus() {
     var el = $('status');
@@ -202,8 +207,13 @@
       var d = driftOf(z);
       if (running && z.ref && (Math.abs(d.dx) >= 3 || Math.abs(d.dy) >= 3)) fpsTxt += ' ／ ' + z.name + ' カメラのずれ 横' + Math.round(d.dx) + '・縦' + Math.round(d.dy) + ' 画素';
     });
-    el.textContent = (storageErr ? '【' + storageErr + '】 ' : '') + statusMsg + fpsTxt;
-    el.style.color = statusErr || storageErr ? 'var(--warn)' : '';
+    S.zones.forEach(function (z, zi) { if (running && z.enabled && z.ref && noMatch[zi] >= 5) fpsTxt += ' ／ ' + z.name + ' 設定したときの景色と合いません（カメラが動いたか、霧）'; });
+    if (!camOn() || wakeLock || document.visibilityState === 'hidden') noLockFrom = 0;
+    else if (!noLockFrom) noLockFrom = Date.now();
+    else if (Date.now() - noLockFrom > 10000) fpsTxt += ' ／ 画面が自動で消えることがあります（自動ロックを「なし」に）';
+    var feed = feedProblem();
+    el.textContent = (storageErr ? '【' + storageErr + '】 ' : '') + (feed ? '【' + feed + '】' : statusMsg + fpsTxt);
+    el.style.color = statusErr || storageErr || feed ? 'var(--warn)' : '';
   }
 
   // ---------- tabs ----------
@@ -218,7 +228,7 @@
   });
 
   // ---------- video source ----------
-  var vid = $('vid'), stream = null, running = false, isFile = false, procFps = 0;
+  var vid = $('vid'), running = false, isFile = false, procFps = 0;
   var wakeLock = null;
   $('rotSel').value = String(S.rot);
   $('rotSel').onchange = function () {
@@ -228,31 +238,115 @@
 
   $('btnCamList').onclick = async function () {
     try {
-      var s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      s.getTracks().forEach(function (t) { t.stop(); });
-      var devs = (await navigator.mediaDevices.enumerateDevices()).filter(function (d) { return d.kind === 'videoinput'; });
+      var devs = await link.list();
       var sel = $('camSel'); sel.innerHTML = '';
       devs.forEach(function (d, i) { var o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || ('カメラ ' + (i + 1)); sel.appendChild(o); });
       var want = load('lz.camera.v1', null);
+      if (want) sel.selectedIndex = -1; // the last camera is not there: do not choose another one instead
       if (want) devs.forEach(function (d) { if (d.deviceId === want.id || (want.label && d.label === want.label)) sel.value = d.deviceId; });
       setStatus('カメラ ' + devs.length + ' 台');
-    } catch (e) { setStatus('カメラを使えません：' + e.name, true); }
+    } catch (e) { setStatus('カメラを使えません：' + e.name + ' ' + e.message, true); }
   };
-  $('btnCam').onclick = async function () {
-    stopAll();
-    try {
-      var id = $('camSel').value;
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
-        deviceId: id ? { exact: id } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } } });
-      vid.srcObject = stream; isFile = false;
-      var tr = stream.getVideoTracks()[0];
-      if (id) save('lz.camera.v1', { id: id, label: tr.label });
-      tr.onended = function () { setStatus('映像が途切れました', true); };
-      await vid.play();
-      start();
-      if (!id) setStatus('カメラを処理中（標準カメラ）。HDMI 変換器なら「カメラを許可して一覧」で一覧から選び直してください', true);
-    } catch (e) { setStatus('カメラを開けません：' + e.name + ' ' + e.message, true); }
+  $('btnCam').onclick = function () {
+    var sel = $('camSel'), o = sel.options[sel.selectedIndex];
+    // nothing chosen (the page was opened again): the camera used last time
+    startCamera(o ? { id: o.value, label: o.textContent } : load('lz.camera.v1', null));
   };
+  function startCamera(dev, resumeSize) { // resumeSize: going on after a page reload
+    haltSource();
+    isFile = false; goodSize = resumeSize || ''; badSize = 0; blankFrom = 0;
+    stdCam = !dev;
+    setStatus('カメラを開いています');
+    link.start(dev || { id: '' }, resumeSize !== undefined);
+    keepAwake();
+    holdLive();
+  }
+
+  // ---------- the page itself went away (Safari closed or reloaded it) ----------
+  // While recording, a sign of life is saved. Opened again soon after: go on
+  // recording by itself. Later: only note that recording had ended unseen.
+  var RESUME_MS = 10 * 60000, lastAlive = 0, holding = false, letGo = null;
+  function holdLive() { // lets a second tab see that this one is recording
+    if (holding || !navigator.locks) return;
+    holding = true;
+    navigator.locks.request('lz-live', function () { return new Promise(function (res) { letGo = res; }); }).catch(function () {}).then(function () { holding = false; letGo = null; });
+  }
+  function alive() {
+    if (!camOn() || Date.now() - lastAlive < 5000) return;
+    lastAlive = Date.now(); holdLive();
+    save('lz.live.v1', { t: lastAlive, dev: link.wanted(), size: goodSize });
+  }
+  async function resumeAfterReload() {
+    var a = load('lz.live.v1', null);
+    if (!a) return;
+    if (navigator.locks && (await navigator.locks.query()).held.some(function (l) { return l.name === 'lz-live'; })) {
+      // another tab may be recording: then its sign of life goes on
+      setStatus('別のタブが記録中か確かめています');
+      await new Promise(function (res) { setTimeout(res, 12000); });
+      var b = load('lz.live.v1', null);
+      if (camOn() || isFile) return;
+      if (!b || b.t !== a.t) { setStatus(b ? '別のタブで記録中です' : '停止中'); return; }
+    }
+    if (camOn() || isFile) return; // started by hand meanwhile
+    localStorage.removeItem('lz.live.v1');
+    var go = Date.now() - a.t < RESUME_MS && a.dev && (a.dev.id || a.dev.label);
+    OUT.pageGone(a.t, go); saveGaps();
+    if (go) startCamera(a.dev, a.size || '');
+  }
+
+  // ---------- live feed: opens the same camera again by itself (feed.js) ----------
+  var STALL_MS = 20000; // frames stopped this long although the camera says "live": open it again
+  var pic = LZFeed.picture(), goodSize = '', badSize = 0, blankFrom = 0, stdCam = false;
+  var link = LZFeed.camera({
+    onStream: function (s, tr, again) {
+      vid.srcObject = s;
+      if (!stdCam) save('lz.camera.v1', link.wanted());
+      var o = $('camSel').options[$('camSel').selectedIndex];
+      if (o && o.textContent === tr.label) o.value = link.wanted().id; // the id can change when it is plugged in again
+      vid.play().catch(function (e) { setStatus('映像を再生できません：' + e.name, true); });
+      start(again);
+      if (stdCam) setStatus('カメラを処理中（標準カメラ）。HDMI 変換器なら「カメラを許可して一覧」で一覧から選び直してください', true);
+    },
+    onLost: function (why) { OUT.bad(Date.now(), why); newScene(); },
+    onChange: function () { renderStatus(); }
+  });
+  function camOn() { return !isFile && !!link.wanted(); }
+  // what to show while there is no usable picture ('' = fine)
+  function feedProblem() {
+    if (isFile) return '';
+    var g = OUT.open();
+    if (!link.wanted()) return link.error ? 'カメラを開けません：' + link.error : '';
+    if (g) return '映像が切れています：' + fmtTime(g.from) + ' から ' + LZFeed.fmtDur(Date.now() - g.from) + '。' + (link.live() && (pic.why || (badSize && '映像の大きさが変わった')) || g.why) + (link.describe() ? '。' + link.describe() : '');
+    if (!link.live()) return link.describe();
+    if (pic.state === 'none') return pic.why;
+    return running && performance.now() - lastFrameAt > LZFeed.OUT_MS ? 'カメラは開きましたが、コマが来ません（ケーブル・変換器）' : '';
+  }
+  function onOutage(what, g) {
+    saveGaps();
+    if (what === 'back') setStatus('カメラを処理中（映像が ' + fmtTime(g.to) + ' に戻りました。' + LZFeed.fmtDur(g.to - g.from) + '切れていました）');
+    if (what !== 'stop') newScene();
+    if ($('tab-log').classList.contains('on')) renderGaps();
+  }
+  // Is this frame usable? Also keeps the list of outages.
+  function feedOk(now) {
+    if (!link.live()) return false; // a last frame can still arrive after the camera is gone
+    var st = pic.check(vid, now);
+    if (st === 'none') OUT.bad(Date.now(), pic.why);
+    if (st !== 'ok') return false;
+    // came back in another size: the setup does not fit, so ask for the camera again now and then
+    var U = upright(), set = S.zones.filter(function (z) { return z.enabled && z.frame && z.frame.rot === S.rot; });
+    var fits = set.some(function (z) { return z.frame.w === U.w && z.frame.h === U.h; }), size = U.w + 'x' + U.h;
+    if (goodSize && size !== goodSize && set.some(function (z) { return z.frame.w + 'x' + z.frame.h === goodSize; })) {
+      OUT.bad(Date.now(), '映像の大きさが変わった');
+      if (!badSize) badSize = now;
+      else if (now - badSize > 30000) { badSize = 0; link.reopen('映像の大きさが変わった'); }
+      return false;
+    }
+    badSize = 0;
+    if (fits) goodSize = size;
+    OUT.good(Date.now());
+    return true;
+  }
   $('btnFile').onclick = async function () {
     var f = $('fileIn').files[0];
     if (!f) { setStatus('録画を選んでください', true); return; }
@@ -262,20 +356,34 @@
   };
   $('btnStop').onclick = function () { stopAll(); setStatus('停止中'); };
 
-  function stopAll() {
+  function haltSource() {
     running = false;
-    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-    stream = null;
+    link.stop();
     try { vid.pause(); } catch (e) { /* not playing */ }
-    if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
     flushDetectors();
   }
+  function stopAll() { // stopped on purpose: nothing is opened again
+    haltSource();
+    OUT.stop(Date.now());
+    localStorage.removeItem('lz.live.v1'); lastAlive = 0; if (letGo) letGo();
+    if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
+  }
 
-  async function keepAwake() {
-    try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', function () { wakeLock = null; }); } }
-    catch (e) { /* not supported or refused: the screen may sleep */ }
+  document.addEventListener('pointerup', function () { if (camOn()) keepAwake(); }); // Safari wants a touch for it
+  var askingLock = false;
+  async function keepAwake() { // also while the camera is missing: a sleeping screen could not reconnect
+    if (!('wakeLock' in navigator) || wakeLock || askingLock) return;
+    askingLock = true;
+    try {
+      var lock = await navigator.wakeLock.request('screen');
+      if (!running && !camOn()) { lock.release().catch(function () {}); return; }
+      wakeLock = lock;
+      lock.addEventListener('release', function () { if (wakeLock === lock) wakeLock = null; });
+    } catch (e) { /* not supported or refused: the screen may sleep */ }
+    finally { askingLock = false; }
   }
   document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && camOn()) keepAwake();
     if (document.visibilityState === 'visible' && running) { keepAwake(); if (vid.paused) vid.play().catch(function () {}); }
     if (document.visibilityState === 'hidden' && running) setStatus('画面が隠れています。記録が止まることがあります', true);
   });
@@ -316,13 +424,43 @@
     return det;
   }
 
+  // The picture was lost or jumped: forget the tracks and the old scenery, keep
+  // the setup. The scenery is rebuilt from the median of SETTLE_N frames, so a
+  // skier passing just then does not stay in it as a ghost.
+  var SETTLE_SEC = 2.5, SETTLE_N = 15, settle = [null, null], lastGray = [null, null];
+  function newScene() {
+    resetDetectors(); rings = [[], []]; settle = [[], []]; lastGray = [null, null];
+    driftHist = [[], []]; driftT = [0, 0]; noMatch = [0, 0];
+  }
+  // a whole-picture jump from one frame to the next (blackout, "no signal" card)
+  function jumped(zi, g) {
+    var p = lastGray[zi], n = Math.ceil(g.length / 16), cur = new Uint8Array(n), sum = 0;
+    for (var i = 0; i < n; i++) { cur[i] = g[i * 16]; if (p && p.length === n) sum += Math.abs(cur[i] - p[i]); }
+    lastGray[zi] = cur;
+    return sum / n > 20;
+  }
+  // collects frames after newScene(); true = not ready yet
+  function settling(zi, det, g, t) {
+    var q = settle[zi];
+    if (!q) return false;
+    if (q.length && (q[0].g.length !== g.length || t < q[0].t)) q.length = 0;
+    if (!q.length || t - q[q.length - 1].t >= SETTLE_SEC / SETTLE_N) q.push({ t: t, g: g.slice() });
+    if (q.length < SETTLE_N || t - q[0].t < SETTLE_SEC * 0.9) return true;
+    var med = new Uint8Array(g.length), v = new Uint8Array(q.length);
+    for (var i = 0; i < med.length; i++) { for (var k = 0; k < v.length; k++) v[k] = q[k].g[i]; v.sort(); med[i] = v[v.length >> 1]; }
+    settle[zi] = null;
+    det.push(med, t);
+    return true;
+  }
+
   var loopGen = 0;
-  function start() {
-    running = true; resetDetectors(); fpsWin = []; rings = [[], []];
+  function start(again) {
+    running = true; resetDetectors(); fpsWin = []; rings = [[], []]; settle = [null, null]; lastGray = [null, null];
+    if (!isFile) { pic.reset(); newScene(); }
     var gen = ++loopGen; // a callback left from an earlier start() stops itself
     lastFrameAt = performance.now();
     keepAwake();
-    setStatus(isFile ? '録画を処理中' : 'カメラを処理中');
+    if (!again) setStatus(isFile ? '録画を処理中' : 'カメラを処理中');
     if (!S.zones.some(function (z) { return z.enabled; })) setStatus('記録するエアがありません。「設定」で「このエアを記録する」に印を', true);
     var useRvfc = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
     var lastMedia = -1;
@@ -347,23 +485,36 @@
   vid.addEventListener('ended', function () { if (running && isFile) { flushDetectors(); running = false; setStatus('録画の終わりまで処理しました'); } });
   // watchdog: frames stopped coming (signal lost, iPad paused the video, ...)
   setInterval(function () {
-    if (!running) return;
+    if (camOn()) { keepAwake(); alive(); }
+    if (!running) { renderStatus(); return; }
+    if (isFile || pic.state !== 'none') blankFrom = 0;
+    else if (!blankFrom) blankFrom = performance.now();
+    else if (performance.now() - blankFrom > LZFeed.BLANK_MS) { blankFrom = 0; link.reopen(pic.why); }
     var idle = performance.now() - lastFrameAt;
-    if (lastFrameAt && idle > 3000) {
-      if (document.visibilityState === 'hidden') setStatus('画面が隠れているため記録が止まっています。この画面を前に出してください', true);
-      else setStatus('映像が ' + Math.round(idle / 1000) + ' 秒止まっています。ケーブル・変換器を確かめてください', true);
-      if (vid.paused && !isFile) vid.play().catch(function () {});
-      if (stream && stream.getVideoTracks()[0] && stream.getVideoTracks()[0].readyState === 'ended') setStatus('映像が切れました。「カメラで始める」を押し直してください', true);
+    if (lastFrameAt && idle > LZFeed.OUT_MS) {
+      var hidden = document.visibilityState === 'hidden';
+      if (isFile) setStatus('映像が ' + Math.round(idle / 1000) + ' 秒止まっています', true);
+      else {
+        OUT.bad(Date.now(), hidden ? '画面が隠れていた' : 'コマが来ない（ケーブル・変換器）');
+        if (hidden) setStatus('画面が隠れているため記録が止まっています。この画面を前に出してください', true);
+        else if (vid.paused) vid.play().catch(function () {});
+        if (hidden) stallFrom = 0;
+        else if (!stallFrom) stallFrom = performance.now();
+        else if (performance.now() - stallFrom > STALL_MS) { stallFrom = 0; link.reopen('コマが来ない'); }
+      }
     } else if (statusErr && /止まっています|隠れています/.test(statusMsg)) {
       setStatus(isFile ? '録画を処理中' : 'カメラを処理中');
     }
+    if (idle <= LZFeed.OUT_MS) stallFrom = 0;
     renderStatus();
   }, 1000);
+  var stallFrom = 0;
   function processFrame(t, now) {
     if (!vid.videoWidth) return;
     fpsWin.push(now); while (fpsWin.length && now - fpsWin[0] > 2000) fpsWin.shift();
     procFps = fpsWin.length > 1 ? (fpsWin.length - 1) * 1000 / (fpsWin[fpsWin.length - 1] - fpsWin[0]) : 0;
-    S.zones.forEach(function (z, zi) {
+    var ok = isFile || feedOk(now);
+    if (ok) S.zones.forEach(function (z, zi) {
       try { processZone(z, zi, t, now); }
       catch (e) { if (now - lastZoneErr[zi] > 10000) { lastZoneErr[zi] = now; setStatus(z.name + '：処理でエラー：' + e.message, true); } }
     });
@@ -389,6 +540,11 @@
       L.ctx.setTransform(1, 0, 0, 1, 0, 0);
       var px = L.ctx.getImageData(0, 0, L.W, L.H).data, g = L.gray;
       for (var i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
+      if (!isFile) {
+        if (jumped(zi, g)) { det.flush().forEach(function (ev) { if (ev.tEnd - ev.t >= 0.3) onLanding(zi, ev); }); // cut off around the touchdown: the point would be wrong
+          det = dets[zi] = null; rings[zi] = []; settle[zi] = []; return; }
+        if (settling(zi, det, g, t)) return;
+      }
       pushRing(zi, det, g, t);
       det.push(g, t).forEach(function (ev) { onLanding(zi, ev); });
       // refresh the landing-zone photo when no skier is being followed
@@ -396,7 +552,7 @@
       if (idle && (!z.photoTime || Date.now() - z.photoTime > 120000)) takePhoto(zi);
       if (idle && z.ref && (!driftT[zi] || now - driftT[zi] > 5000)) { driftT[zi] = now; measureDrift(zi); }
   }
-  var lastStatus = 0, driftT = [0, 0], driftHist = [[], []], lastProbMsg = [0, 0];
+  var lastStatus = 0, driftT = [0, 0], driftHist = [[], []], lastProbMsg = [0, 0], noMatch = [0, 0];
 
   // ---------- recent frames (for the thumbnail at the moment of touchdown) ----------
   var rings = [[], []], RING_SEC = 6;
@@ -460,7 +616,7 @@
     var ctx = cv.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(setupFrame, r.x, r.y, r.w, r.h, 0, 0, tw, th);
     z.ref = { r: r, rs: rs, tw: tw, th: th, g: b64(grayOf(ctx, tw, th)), time: Date.now() };
-    driftHist[zi] = []; z.shift = { dx: 0, dy: 0 };
+    driftHist[zi] = []; noMatch[zi] = 0; z.shift = { dx: 0, dy: 0 };
   }
   function measureDrift(zi) {
     var z = S.zones[zi], ref = z.ref;
@@ -474,7 +630,8 @@
       var m = G.roiTransform(S.rot, vid.videoWidth, vid.videoHeight, reg, ref.rs);
       ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]); ctx.drawImage(vid, 0, 0); ctx.setTransform(1, 0, 0, 1, 0, 0);
       var res = G.matchShift(unb64(ref.g), ref.tw, ref.th, grayOf(ctx, cw, ch), M);
-      if (!res || res.score < 0.35) return;
+      if (!res || res.score < 0.35) { noMatch[zi]++; return; }
+      noMatch[zi] = 0;
       var h = driftHist[zi]; h.push([res.dx / ref.rs, res.dy / ref.rs]); if (h.length > 5) h.shift();
       var med = function (k) { var a = h.map(function (q) { return q[k]; }).sort(function (p, q) { return p - q; }); return a[a.length >> 1]; };
       z.shift = { dx: med(0), dy: med(1), score: res.score, time: Date.now() };
@@ -589,7 +746,7 @@
   }
   function takePhoto(zi) {
     var z = S.zones[zi];
-    if (!z.roi || !vid.videoWidth) return;
+    if (!z.roi || !vid.videoWidth || noPicture()) return;
     try {
       var cv = document.createElement('canvas');
       drawUpright(cv, 900, z.roi);
@@ -598,6 +755,8 @@
       if (!save('lz.settings.v1', S)) { z.photo = old[0]; z.photoTime = old[1]; z.photoRoi = old[2]; }
     } catch (e) { /* video not ready */ }
   }
+
+  function noPicture() { return camOn() && (!link.live() || !!OUT.open() || pic.state !== 'ok'); }
 
   function lastMark() { return MARKS.length ? MARKS[MARKS.length - 1] : null; }
   function inRange(l) {
@@ -614,7 +773,26 @@
     return side + '・下へ ' + Math.round(c.down) + ' cm';
   }
 
+  // "2 回・計 21 分 3 秒" and the times, for the range shown; null = none
+  function gapText(from, max) {
+    var r = LZFeed.summary(OUT.list, from, Date.now());
+    if (!r.n) return null;
+    var items = r.items.slice(-max).map(function (g) { return fmtTime(g.from) + '〜' + (g.unknown ? '（戻った時刻は不明）' : g.to === null ? '（まだ切れています）' : fmtTime(g.to)); });
+    return { head: r.n + ' 回・計 ' + LZFeed.fmtDur(r.ms) + (r.unknown ? '以上' : ''), times: (r.n > max ? 'ほか ' + (r.n - max) + ' 回、' : '') + items.join('、') };
+  }
+  function rangeFrom() { var m = lastMark(); return $('resRange').value === 'all' || !m ? 0 : m.time; }
+  function renderGaps() {
+    var box = $('gapList'), g = gapText(0, 1);
+    if (!g) { box.innerHTML = '<p class="note">映像が切れた時間：なし</p>'; return; }
+    box.innerHTML = '<details class="card"' + (OUT.open() ? ' open' : '') + '><summary>映像が切れて記録が抜けた時間：' + g.head + '</summary>' +
+      OUT.list.slice(-50).reverse().map(function (x) {
+        return '<div class="note">' + new Date(x.from).toLocaleDateString() + ' ' + fmtTime(x.from) + ' に切れた → ' +
+          (x.unknown ? '戻った時刻は不明（ページが閉じた）' : x.to === null ? 'まだ切れています' : fmtTime(x.to) + (x.stopped ? ' に止めた' : ' に戻った') + '（' + LZFeed.fmtDur(x.to - x.from) + '）') + '　' + esc(x.why) + '</div>';
+      }).join('') + (OUT.list.length > 50 ? '<div class="note">これより前は書き出しの JSON にあります</div>' : '') + '</details>';
+  }
+
   function renderLog() {
+    renderGaps();
     var box = $('logList'); box.innerHTML = '';
     var items = LOG.slice().reverse();
     var marks = MARKS.slice();
@@ -648,12 +826,14 @@
     save('lz.marks.v1', MARKS); $('markLabel').value = ''; renderLog();
   };
   $('btnClear').onclick = function () {
-    if (!confirm('着地の記録と区切りを全部消します。元に戻せません。よろしいですか？')) return;
-    LOG = []; MARKS = []; saveLog(); save('lz.marks.v1', MARKS); renderLog();
+    if (!confirm('着地の記録・区切り・映像が切れた時間の記録を全部消します。元に戻せません。よろしいですか？')) return;
+    LOG = []; MARKS = []; if (!camOn()) OUT.stop(Date.now()); OUT.clear(Date.now()); saveGaps(); saveLog(); save('lz.marks.v1', MARKS); renderLog();
   };
   $('btnExportJson').onclick = function () {
     var data = { exported: new Date().toISOString(), settings: Object.assign({}, S, { zones: S.zones.map(function (z) { return Object.assign({}, z, { photo: null }); }) }),
-      marks: MARKS, landings: LOG.map(function (l) { var c = toCm(S.zones[l.zone], l.lane, l.xf, l.yf); return Object.assign({}, l, { thumb: undefined, cm: c }); }) };
+      marks: MARKS,
+      outages: OUT.list.map(function (g) { return { from: new Date(g.from).toISOString(), to: g.to === null || g.unknown ? null : new Date(g.to).toISOString(), sec: g.to === null || g.unknown ? null : Math.round((g.to - g.from) / 100) / 10, why: g.why, stopped: !!g.stopped, ongoing: g.to === null, endUnknown: !!g.unknown }; }),
+      landings: LOG.map(function (l) { var c = toCm(S.zones[l.zone], l.lane, l.xf, l.yf); return Object.assign({}, l, { thumb: undefined, cm: c }); }) };
     offerFile(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), 'landings_' + stamp() + '.json');
   };
   function stamp() { var d = new Date(); return d.toISOString().slice(0, 16).replace(/[-:T]/g, ''); }
@@ -677,6 +857,8 @@
     var head = document.createElement('p'); head.className = 'note';
     head.textContent = ($('resRange').value === 'mark' && m) ? ('区切り「' + m.label + '」（' + fmtTime(m.time) + '）から後') : '全部の記録';
     box.appendChild(head);
+    var gap = gapText(rangeFrom(), 5);
+    if (gap) { var gp = document.createElement('p'); gp.className = 'note warn-t'; gp.textContent = '映像が切れて記録が抜けた時間：' + gap.head + '（' + gap.times + '）'; box.appendChild(gp); }
     S.zones.forEach(function (z, zi) {
       if (!z.roi) return;
       var card = document.createElement('div'); card.className = 'card';
@@ -705,7 +887,7 @@
   }
   $('resRange').onchange = renderResults;
   $('btnPhoto').onclick = function () {
-    if (!vid.videoWidth) { setStatus('映像がありません', true); return; }
+    if (!vid.videoWidth || noPicture()) { setStatus('映像がありません', true); return; }
     S.zones.forEach(function (z, zi) { if (z.roi) takePhoto(zi); });
     renderResults();
   };
@@ -800,12 +982,18 @@
     var m = lastMark();
     var title = '着地点ログ　' + new Date().toLocaleString() + '　' + (($('resRange').value === 'mark' && m) ? '「' + m.label + '」から' : '全部');
     var pending = 0;
+    var gap = gapText(rangeFrom(), 3), top = gap ? 102 : 50;
     var finish = function () {
-      var H = 50 + parts.reduce(function (s, p) { return s + p.h + 10; }, 0);
+      var H = top + parts.reduce(function (s, p) { return s + p.h + 10; }, 0);
       var out = document.createElement('canvas'); out.width = W; out.height = H;
       var ctx = out.getContext('2d'); ctx.fillStyle = '#101214'; ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = '#fff'; ctx.font = '24px sans-serif'; ctx.fillText(title, 16, 34);
-      var y = 50;
+      if (gap) {
+        ctx.fillStyle = '#ffb3aa'; ctx.font = '20px sans-serif';
+        ctx.fillText('映像が切れて記録が抜けた時間：' + gap.head, 16, 64, W - 32);
+        ctx.fillText(gap.times, 16, 90, W - 32);
+      }
+      var y = top;
       parts.forEach(function (p) { p.draw(ctx, y); y += p.h + 10; });
       if (!parts.length) { setStatus('画像に入れるものがありません（第 2 エアの範囲を設定してください）', true); return; }
       out.toBlob(function (b) { offerFile(b, 'landings_' + stamp() + '.png'); }, 'image/png');
@@ -1023,9 +1211,10 @@
   }
   syncSetupForm();
   renderStatus();
+  if (!qs.get('src')) resumeAfterReload().catch(function () {});
   window.addEventListener('resize', function () { if ($('tab-setup').classList.contains('on')) drawSetup(); });
   // for the offline checks
-  window.__lz = { S: S, LOG: function () { return LOG; }, dets: function () { return dets; } };
+  window.__lz = { S: S, LOG: function () { return LOG; }, dets: function () { return dets; }, OUT: OUT, link: link, pic: pic, settle: function () { return settle; } };
 })();
 </script>
 <script>
@@ -1035,7 +1224,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
 // page keeps its own copy too, refills it whenever it is online, and says
 // whether it can be opened with no network.
 (function () {
-  var FILES = ['./', './index.html', './detector.js', './geometry.js'];
+  var FILES = ['./', './index.html', './detector.js', './geometry.js', './feed.js'];
   var el = document.getElementById('offlineState');
   function show() {
     if (!('caches' in window) || !window.isSecureContext) { el.textContent = '通信なしで開く準備：この開き方ではできません（https で開いてください）'; return; }
