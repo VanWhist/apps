@@ -38,6 +38,15 @@
     stillSec: 1.5,       // s without moving after which a track is dropped     // a track longer than this (worker, flag, snow) is closed and restarted
     analyseSec: 8,       // only the last seconds of a track are analysed (a skier crosses in < 4 s)
     shadowRatio: 0.7,    // darker pixels count as moving only below this fraction of the background
+    castShadows: true,   // floodlights: ignore shadows and spray (false = daylight without shadows: white suits work better)
+    coreTopPx: 10,       // the depth (how much darker than the snow) of this many darkest pixels = depth of the blob
+    coreSeed: 0.85,      // pixels at least this fraction of that depth are surely the skier
+    coreKeep: 0.65,      // pixels at least this fraction, in the same columns, also count (a cast shadow is paler)
+    coreSide: 0.35,      // columns allowed beside the sure pixels, as a fraction of their larger extent
+    coreLegs: 0.35,      // pale legs or boots right under the dark part: look this fraction of its height further down
+    paleBlob: 0.7,       // a blob paler than this fraction of the darkest blob may be a shadow ...
+    shadowWide: 1.1,     // ... if it is also a streak: wider than this many heights (a skier in a pale suit is taller)
+    sprayNear: 1.0,      // a blob with no dark pixels this many heights or less from a dark one is its spray
     kinkKey: 'cy',       // fit the body centre (smooth in flight even when rotating), not the lowest pixel
     minKinkGain: 2.0,    // the touchdown fit must be this much better than one smooth curve
     apexSearchSec: 1.2,  // s before leaving the lip line to look for the flight apex
@@ -46,6 +55,7 @@
     minDropBelowLip: 6,
     preSec: 0.3,         // s of flight used for the touchdown fit
     postSec: 0.25,       // s of sliding used (perspective bends the path later)
+    minSpeedRatio: 0.1,  // a skier slides on after touchdown; someone stepping off the deck stops
     maxSpeedRatio: 0.85, // image speed after / before touchdown must be below this  // px (working size) the feet must reach below the lip line
     warmupSec: 1.0       // no detections until the background has settled
   };
@@ -59,6 +69,7 @@
     this.bg = null;
     this.mask = new Uint8Array(this.n);
     this.labels = new Int32Array(this.n);
+    this.depth = new Uint8Array(this.n); // % darker than the background, 0 = not darker
     this.laneTracks = null;
     this.nextId = 1;
     this.lastT = null;
@@ -89,13 +100,14 @@
     var noise = 1.4826 * absd[absd.length >> 1];
     var thr = Math.max(o.minThr, o.noiseK * noise);
 
-    var mask = this.mask, bg = this.bg;
+    var mask = this.mask, bg = this.bg, depth = this.depth;
     var aBg = 1 - Math.exp(-dt / o.bgTau), aFg = 1 - Math.exp(-dt / o.bgTauFg);
     for (i = 0; i < n; i++) {
       var d = gray[i] - bg[i] - shift;
       // darker but not much darker = a shadow on the snow (floodlights, sun), not a person
       var fg = d > thr || (d < -thr && gray[i] < o.shadowRatio * (bg[i] + shift));
       mask[i] = fg ? 1 : 0;
+      depth[i] = fg && d < 0 ? Math.max(0, Math.min(100, Math.round(-100 * d / (bg[i] + shift)))) : 0;
       bg[i] += (fg ? aFg : aBg) * (gray[i] - bg[i]);
     }
     if (t - this.t0 < o.warmupSec) return [];
@@ -178,7 +190,7 @@
   // Merge blobs that are close compared with their size: a skier near the
   // camera splits into head, jacket, trousers and skis.
   LandingDetector.prototype._clusters = function (blobs) {
-    var w = this.w, m = this.mask, o = this.o;
+    var w = this.w, m = this.mask, dep = this.depth, o = this.o, self = this;
     var cl = blobs.map(function (b) {
       return { minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY, area: b.area, sx: b.sx, sy: b.sy };
     });
@@ -200,19 +212,79 @@
         }
       }
     }
+    var deepest = 0;
+    if (o.castShadows) {
+      cl.forEach(function (s) {
+        s.area0 = s.area; s.streak = s.maxX - s.minX + 1 > o.shadowWide * (s.maxY - s.minY + 1);
+        self._core(s);
+        if (s.depth > deepest) deepest = s.depth;
+      });
+      cl = cl.filter(function (s) {
+        if (s.depth >= o.paleBlob * deepest) return true;
+        if (s.depth) return !s.streak;
+        return !cl.some(function (q) {
+          var gx = Math.max(q.minX - s.maxX, s.minX - q.maxX, 0), gy = Math.max(q.minY - s.maxY, s.minY - q.maxY, 0);
+          return q.depth && Math.max(gx, gy) <= o.sprayNear * (q.maxY - q.minY + 1);
+        });
+      });
+    } else cl.forEach(function (s) { s.keep = 0; });
     cl.forEach(function (s) {
       var band = Math.max(1, Math.round((s.maxY - s.minY + 1) * 0.12));
       var fx = 0, fn = 0;
       for (var yy = s.maxY - band + 1; yy <= s.maxY; yy++) {
-        for (var xx = s.minX; xx <= s.maxX; xx++) if (m[yy * w + xx] === 1) { fx += xx; fn++; }
+        for (var xx = s.minX; xx <= s.maxX; xx++) if (m[yy * w + xx] === 1 && dep[yy * w + xx] >= s.keep) { fx += xx; fn++; }
       }
       s.cx = s.sx / s.area; s.cy = s.sy / s.area;
       s.footX = fn ? fx / fn : s.cx;
       s.hgt = s.maxY - s.minY + 1;
-      s.footY = s.maxY + 0.5 - o.ankleFrac * s.hgt;
+      var bottom = s.keep ? self._legs(s, band) : s.maxY;
+      s.footY = bottom + 0.5 - o.ankleFrac * (bottom - s.minY + 1);
       s.wid = s.maxX - s.minX + 1;
     });
     return cl;
+  };
+
+  // Under floodlights a skier drags long shadows that touch the boots, and
+  // throws up bright spray. Both are paler than the skier: shrink the cluster
+  // to its darkest part. Relative to the cluster itself, so fog still works.
+  LandingDetector.prototype._core = function (s) {
+    var w = this.w, dep = this.depth, o = this.o, x, y, v;
+    var hist = new Int32Array(101);
+    for (y = s.minY; y <= s.maxY; y++) for (x = s.minX; x <= s.maxX; x++) hist[dep[y * w + x]]++;
+    var left = o.coreTopPx;
+    s.depth = 0; s.keep = 0;
+    for (v = 100; v > 0; v--) { left -= hist[v]; if (left <= 0) { s.depth = v; break; } }
+    if (!s.depth) return; // too few dark pixels (white suit, spray): keep the cluster as it is
+    var seed = o.coreSeed * s.depth, x0 = Infinity, x1 = -1, y0 = Infinity, y1 = -1;
+    for (y = s.minY; y <= s.maxY; y++) for (x = s.minX; x <= s.maxX; x++) {
+      if (dep[y * w + x] < seed) continue;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    var side = o.coreSide * Math.max(x1 - x0 + 1, y1 - y0 + 1);
+    x0 = Math.max(s.minX, Math.floor(x0 - side)); x1 = Math.min(s.maxX, Math.ceil(x1 + side));
+    s.keep = o.coreKeep * s.depth;
+    var c = { area: 0, sx: 0, sy: 0, minX: Infinity, maxX: -1, minY: Infinity, maxY: -1 };
+    for (y = s.minY; y <= s.maxY; y++) for (x = x0; x <= x1; x++) {
+      if (dep[y * w + x] < s.keep) continue;
+      c.area++; c.sx += x; c.sy += y;
+      if (x < c.minX) c.minX = x; if (x > c.maxX) c.maxX = x;
+      if (y < c.minY) c.minY = y; if (y > c.maxY) c.maxY = y;
+    }
+    Object.assign(s, c);
+  };
+
+  // Lowest row of the skier: pale boots below dark knee pads count too, but
+  // only straight below the dark part (a cast shadow leaves sideways). Used for
+  // the foot height only, not for the movement.
+  LandingDetector.prototype._legs = function (s, band) {
+    var w = this.w, dep = this.depth, o = this.o, x, y, x0 = Infinity, x1 = -1;
+    for (y = s.maxY - band + 1; y <= s.maxY; y++) for (x = s.minX; x <= s.maxX; x++) {
+      if (dep[y * w + x] < s.keep) continue;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+    }
+    var last = s.maxY, yEnd = Math.min(this.h - 1, Math.round(s.maxY + o.coreLegs * s.hgt));
+    for (y = s.maxY + 1; y <= yEnd && y - last <= 3; y++) for (x = x0; x <= x1; x++) if (dep[y * w + x]) { last = y; break; }
+    return last;
   };
 
   // A track that has hardly moved for stillSec (someone standing, a flag) is
@@ -267,7 +339,7 @@
       }
       if (!tr) {
         // start on the biggest moving thing in the lane
-        cand.forEach(function (c) { if (c.area >= o.minStartArea && (!pick || c.area > pick.area)) pick = c; });
+        cand.forEach(function (c) { if ((c.area0 || c.area) >= o.minStartArea && (!pick || c.area > pick.area)) pick = c; });
         if (pick) tr = self.laneTracks[li] = { id: self.nextId++, body: pick.hgt, pts: [] };
       }
       if (tr && pick) {
@@ -412,6 +484,7 @@
       if (!best || fit.gain > best.gain) { best = fit; best.b = b; }
     }
     if (!best || best.gain < o.minKinkGain) return 'no-kink';
+    if (best.vAfter < best.vBefore * o.minSpeedRatio) return 'stopped';
     // foot point at touchdown: median of the nearby samples (skis under the feet by then)
     var nearPts = seg.filter(function (q) { return Math.abs(q.t - best.tb) <= 0.04; });
     var med = function (arr) { arr.sort(function (a, c) { return a - c; }); return arr[arr.length >> 1]; };

@@ -89,6 +89,7 @@
     <div class="row">
       <label>エア <select id="zoneSel"><option value="0">第1エア</option><option value="1">第2エア</option></select></label>
       <label><input type="checkbox" id="zoneOn"> このエアを記録する</label>
+      <label><input type="checkbox" id="castShadows"> 照明で選手の影が雪に出ている（夜はこのまま。影のない明るい日は外す）</label>
       <button id="btnGrab">いまのコマを使う</button>
       <label><input type="checkbox" id="zoomRoi"> 範囲を拡大</label>
     </div>
@@ -419,7 +420,7 @@
     }
     var cv = zoneCv[zi] || document.createElement('canvas');
     cv.width = W; cv.height = H; zoneCv[zi] = cv;
-    var det = new Det({ width: W, height: H, lipY: (z.lipY - z.roi.y) * s, lanes: lanes, debug: /[?&]debug=1/.test(location.search) });
+    var det = new Det({ width: W, height: H, lipY: (z.lipY - z.roi.y) * s, lanes: lanes, castShadows: !S.noShadows, debug: /[?&]debug=1/.test(location.search) });
     det.lz = { s: s, W: W, H: H, gray: new Uint8Array(W * H), ctx: cv.getContext('2d', { willReadFrequently: true }), key: JSON.stringify([z.roi, z.lipY, z.divX, S.rot, vid.videoWidth, vid.videoHeight]) };
     return det;
   }
@@ -1098,6 +1099,8 @@
   $('lane0Name').onchange = function () { S.laneNames[0] = this.value || '画面左のコース'; saveSettings(); };
   $('lane1Name').onchange = function () { S.laneNames[1] = this.value || '画面右のコース'; saveSettings(); };
   $('laneOffset').onchange = function () { S.laneOffset = this.value === '' ? null : Number(this.value); saveSettings(); renderPts(); };
+  $('castShadows').checked = !S.noShadows;
+  $('castShadows').onchange = function () { S.noShadows = !this.checked; saveSettings(); flushDetectors(); if (camOn()) newScene(); };
   $('btnOneLane').onclick = function () { if (zoneNow().divX !== null && !confirm('コースの境を消して 1 コースにします。よろしいですか？')) return; zoneNow().divX = null; saveSettings(); resetDetectors(); drawSetup(); };
   function setMode(m) { mode = m; document.querySelectorAll('.mode').forEach(function (x) { x.classList.toggle('on', x.dataset.mode === mode); }); }
   function stampFrame(z) { if (setupFrame) z.frame = { rot: S.rot, w: setupFrame.width, h: setupFrame.height }; }
