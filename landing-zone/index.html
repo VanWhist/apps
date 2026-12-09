@@ -39,70 +39,127 @@
   td img { height:56px; border-radius:4px; display:block; }
   .pill { display:inline-block; border-radius:10px; padding:0 8px; font-size:12px; color:#000; }
   .big { font-size:28px; font-weight:600; font-variant-numeric:tabular-nums; }
+  #live, #setupCv { margin:0 auto; }
+  @media (min-width:900px) and (orientation:landscape) {
+    .split { display:grid; grid-template-columns:minmax(340px, 440px) minmax(0, 1fr); gap:12px; align-items:start; }
+    .split > .side { position:sticky; top:62px; }
+    .split > .side > .card:first-child { margin-top:0; }
+    #resBody .card.maps { display:grid; grid-template-columns:minmax(0, auto) minmax(0, 1fr); gap:6px 14px; align-items:start; }
+    #resBody .card.maps > h2, #resBody .card.maps > p { grid-column:1 / -1; }
+    #resBody .card.maps > .grid2 { grid-template-columns:repeat(2, minmax(0, 340px)); }
+    #resBody .card.maps > canvas { max-width:100%; max-height:calc(100vh - 150px); width:auto; height:auto; }
+  }
+  .card h2 .sub { font-size:13px; font-weight:400; color:var(--mut); margin-left:6px; }
+  .step { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+  .step .n { flex:none; width:26px; height:26px; border-radius:13px; background:var(--acc); color:#fff; font-weight:600; display:inline-flex; align-items:center; justify-content:center; font-size:14px; }
+  .step .what { color:var(--mut); font-size:13px; }
+  .step button.mode.on { background:#24466e; }
+  details.adv { margin-top:10px; border-top:1px solid var(--line); padding-top:6px; }
+  details.adv > summary { color:var(--mut); font-size:14px; cursor:pointer; padding:4px 0; }
+  details.adv[open] > summary { color:var(--fg); }
+  .next { margin:8px 0 0; font-size:14px; }
+  #liveData .lanes { display:flex; flex-wrap:wrap; gap:10px; }
+  #liveData .lanes > div { flex:1 1 150px; min-width:0; }
+  #liveData .recent { width:100%; font-size:14px; margin-top:6px; }
+  #liveData .recent td { padding:3px 4px; }
+  #liveData h3 { font-size:15px; margin:8px 0 4px; }
+  #liveData canvas { margin-top:4px; }
+  #liveData > canvas { max-width:100%; max-height:42vh; width:auto; height:auto; }
+  #srcSteps > summary { font-size:16px; font-weight:600; cursor:pointer; padding:2px 0; }
+  #srcSteps:not([open]) ~ .next { display:none; }
+  #srcSteps:not([open]) > summary::after { content:'（タップで開く）'; font-size:13px; font-weight:400; color:var(--mut); margin-left:6px; }
   video { position:fixed; right:0; bottom:0; width:2px; height:2px; opacity:0.01; pointer-events:none; }
 </style>
 </head>
 <body>
 <header>
   <h1>着地点ログ</h1>
-  <button class="tab on" data-tab="src">映像</button>
-  <button class="tab" data-tab="setup">設定</button>
-  <button class="tab" data-tab="log">記録</button>
-  <button class="tab" data-tab="res">結果</button>
+  <button class="tab on" data-tab="src">① 映像</button>
+  <button class="tab" data-tab="setup">② 設定</button>
+  <button class="tab" data-tab="log">③ 記録</button>
+  <button class="tab" data-tab="res">④ 結果</button>
   <span id="status">停止中</span>
 </header>
 <main>
 
 <!-- 映像 -->
 <section id="tab-src" class="on">
+ <div class="split">
+  <div class="side">
   <div class="card">
-    <div class="row">
-      <button id="btnCamList">カメラを許可して一覧</button>
-      <select id="camSel"></select>
-      <button id="btnCam" class="pri">カメラで始める</button>
-    </div>
+    <details id="srcSteps" open><summary>① 映像をつなぐ</summary>
+    <div class="step"><span class="n">1</span><button id="btnCamList">カメラを許可して一覧</button></div>
+    <div class="step"><span class="n">2</span><select id="camSel"></select><span class="what">変換器（UGREEN）を選ぶ</span></div>
+    </details>
+    <div class="step"><span class="n">3</span><button id="btnCam" class="pri">カメラで始める</button><span class="what">右上に「カメラを処理中」と出れば OK</span></div>
+    <p class="next">はじめての日は、次に「② 設定」へ。設定が済んだら<b>この画面に戻して置いておく</b>（画面を消さない・Safari を閉じない・ほかのアプリに切り替えない）。</p>
+    <div class="step"><button id="btnStop" class="warn">止める</button><span class="what">終わるときに押す</span></div>
     <p class="note" id="offlineState"></p>
-    <div class="row">
-      <label>録画で試す <input type="file" id="fileIn" accept="video/*"></label>
-      <button id="btnFile">録画で始める</button>
-    </div>
-    <div class="row">
-      <label>向き <select id="rotSel">
-        <option value="0">そのまま</option>
-        <option value="1">右に 90°（下を上に）</option>
-        <option value="2">180°</option>
-        <option value="3">左に 90°</option>
-      </select></label>
-      <button id="btnStop" class="warn">止める</button>
-      <label><input type="checkbox" id="showLive" checked> 映像を表示</label>
-    </div>
-    <p class="note">映像と写真はこの端末の中だけで使います。どこにも送りません。iPad の「設定 → 画面表示と明るさ → 自動ロック」を「なし」にしてください（画面が消えると記録が止まります）。</p>
-    <p class="note">長く切れても自動でつなぎ直せるように、Safari の「カメラ」をこのサイトだけ「許可」にしてください（アドレス欄の左のボタン → … → Web サイトの設定 → カメラ）。「確認」のままだと、1 分以上切れたあとに許可の確認が出て、タップするまで戻らないことがあります。</p>
+    <details class="adv"><summary>細かい設定</summary>
+      <div class="row">
+        <label>向き <select id="rotSel">
+          <option value="0">そのまま</option>
+          <option value="1">右に 90°（下を上に）</option>
+          <option value="2">180°</option>
+          <option value="3">左に 90°</option>
+        </select></label>
+        <span class="note">カメラを横向きに付けたら「右に 90°」</span>
+        <label><input type="checkbox" id="showLive" checked> 映像を表示</label>
+      </div>
+      <div class="row">
+        <label>録画で試す <input type="file" id="fileIn" accept="video/*"></label>
+        <button id="btnFile">録画で始める</button>
+      </div>
+      <p class="note">映像と写真はこの端末の中だけで使います。どこにも送りません。iPad の「設定 → 画面表示と明るさ → 自動ロック」を「なし」にしてください（画面が消えると記録が止まります）。</p>
+      <p class="note">長く切れても自動でつなぎ直せるように、Safari の「カメラ」をこのサイトだけ「許可」にしてください（アドレス欄の左のボタン → … → Web サイトの設定 → カメラ）。「確認」のままだと、1 分以上切れたあとに許可の確認が出て、タップするまで戻らないことがあります。</p>
+    </details>
   </div>
+  <div class="card" id="liveData"></div>
+  </div>
+  <div class="view">
   <canvas id="live" width="540" height="960"></canvas>
   <p class="note" id="liveNote"></p>
+  </div>
+ </div>
 </section>
 
 <!-- 設定 -->
 <section id="tab-setup">
+ <div class="split">
+  <div class="side">
   <div class="card">
-    <div class="row">
-      <label>エア <select id="zoneSel"><option value="0">第1エア</option><option value="1">第2エア</option></select></label>
-      <label><input type="checkbox" id="zoneOn"> このエアを記録する</label>
-      <label><input type="checkbox" id="castShadows"> 照明で選手の影が雪に出ている（夜はこのまま。影のない明るい日は外す）</label>
-      <button id="btnGrab">いまのコマを使う</button>
-      <label><input type="checkbox" id="zoomRoi"> 範囲を拡大</label>
-    </div>
-    <div class="row">
-      <button class="mode" data-mode="roi">1. 範囲（ドラッグ）</button>
-      <button class="mode" data-mode="lip">2. 踏切の線（タップ）</button>
-      <button class="mode" data-mode="div">3. コースの境（タップ）</button>
-      <button id="btnOneLane">1 コースだけ</button>
-      <button class="mode" data-mode="pt">4. 基準点（タップ）</button>
-    </div>
-    <p class="note" id="modeHelp">範囲：踏切より上に選手 2 人分以上の空中が入るように（エアの頂点まで入るとよい）、着地帯の下まで。踏切の線：キッカーのリップ（ここより上は空中）。コースの境：2 本のコースの間（2 本あるなら必ず。コースごとに 1 人ずつ追うので、続けて来ても見逃しが減る）。</p>
+    <h2>② 設定<span class="sub">コースに人がいない時に、上から順に</span></h2>
+    <div class="step"><span class="n">1</span><button id="btnGrab">いまのコマを使う</button><span class="what">人のいない画面を取り込む（大きい画面は指でスクロール）</span></div>
+    <div class="step"><span class="n">2</span><button class="mode" data-mode="roi">範囲をなぞる</button><span class="what">押してから、台より上の空中（人 2 人分）から着地の少し下までを指でなぞる</span></div>
+    <div class="step"><span class="n">3</span><button class="mode" data-mode="lip">踏切の線</button><span class="what">押してから、台の縁をタップ</span></div>
+    <div class="step"><span class="n">4</span><button class="mode" data-mode="div">コースの境</button><button id="btnOneLane">1 コースだけ</button><span class="what">2 本なら、押してからコースの間をタップ</span></div>
+    <div class="step"><span class="n">5</span><label><input type="checkbox" id="zoneOn"> 記録する</label><span class="what">印を付けたら「① 映像」に戻す</span></div>
+    <div class="step"><label><input type="checkbox" id="castShadows"> 照明で選手の影が雪に出ている</label><span class="what">ナイターは印のまま。影のない明るい昼は外す</span></div>
+    <p id="calibState" class="note"></p>
+    <details class="adv"><summary>細かい設定</summary>
+      <div class="row">
+        <label>エア <select id="zoneSel"><option value="0">第1エア</option><option value="1" selected>第2エア</option></select></label>
+        <label><input type="checkbox" id="zoomRoi"> 範囲を拡大</label>
+        <button class="mode" data-mode="pt">基準点（タップ）</button>
+      </div>
+      <p class="note" id="modeHelp">範囲：踏切より上に選手 2 人分以上の空中が入るように（エアの頂点まで入るとよい）、着地帯の下まで。踏切の線：キッカーのリップ（ここより上は空中）。コースの境：2 本のコースの間（2 本あるなら必ず。コースごとに 1 人ずつ追うので、続けて来ても見逃しが減る）。第 1 エアは試しだけ（cm を出さない）。</p>
+      <h2>コース</h2>
+      <div class="row">
+        <label>画面左のコースの名前 <input id="lane0Name" style="width:9em"></label>
+        <label>画面右のコースの名前 <input id="lane1Name" style="width:9em"></label>
+      </div>
+      <div class="row">
+        <label>画面右のキッカー中心は、画面左のキッカー中心から 横 <input type="number" id="laneOffset" step="1"> cm（選手から見て右が＋。画面右は選手から見て左なので、ふつうはマイナス）</label>
+      </div>
+      <h2>基準点（cm に直すため）</h2>
+      <div id="ptList" class="note">まだありません</div>
+      <div class="row">
+        <button id="btnSaveFrame">いまのコマを画像で保存（基準点づくり用）</button>
+        <label class="btnlike">基準点を読み込む <input type="file" id="ptFile" accept=".json,application/json" style="display:none"></label>
+      </div>
+      <p class="note">コースに人がいないコマを保存 → AirRampScan の記録と合わせて PC で基準点を作る → その JSON をここで読み込む。読み込んだ基準点は、このエアの基準点と置き換わります。</p>
+    </details>
   </div>
-  <canvas id="setupCv" width="540" height="960"></canvas>
   <div class="card" id="ptForm" style="display:none">
     <h2>基準点を足す</h2>
     <div class="row">
@@ -113,56 +170,47 @@
       <button id="ptCancel">やめる</button>
     </div>
   </div>
-  <div class="card">
-    <h2>コース</h2>
-    <div class="row">
-      <label>画面左のコースの名前 <input id="lane0Name" style="width:9em"></label>
-      <label>画面右のコースの名前 <input id="lane1Name" style="width:9em"></label>
-    </div>
-    <div class="row">
-      <label>画面右のキッカー中心は、画面左のキッカー中心から 横 <input type="number" id="laneOffset" step="1"> cm（選手から見て右が＋。画面右は選手から見て左なので、ふつうはマイナス）</label>
-    </div>
   </div>
-  <div class="card">
-    <h2>基準点</h2>
-    <div id="ptList" class="note">まだありません</div>
-    <p id="calibState" class="note"></p>
-    <div class="row">
-      <button id="btnSaveFrame">いまのコマを画像で保存（基準点づくり用）</button>
-      <label class="btnlike">基準点を読み込む <input type="file" id="ptFile" accept=".json,application/json" style="display:none"></label>
-    </div>
-    <p class="note">人も印も使わないとき：コースに人がいないコマを保存 → AirRampScan の記録と合わせて PC で基準点を作る → その JSON をここで読み込む。読み込んだ基準点は、このエアの基準点と置き換わります。</p>
+  <div class="view">
+  <canvas id="setupCv" width="540" height="960"></canvas>
   </div>
+ </div>
 </section>
 
 <!-- 記録 -->
 <section id="tab-log">
   <div class="card">
-    <div class="row">
-      <input id="markLabel" placeholder="区切りの名前（例：決勝 1 本目）" style="flex:1; min-width:12em">
-      <button id="btnMark" class="pri">ここで区切る</button>
-    </div>
-    <p class="note">区切りを入れると、結果は「最後の区切りから後」を数えます。間違った検出は「消す」で外せます（あとで戻せます）。</p>
+    <h2>③ 記録<span class="sub">着地は自動でここに並びます（見るだけで OK）</span></h2>
+    <p class="note">間違った記録は「消す」で外せます（あとで戻せます）。</p>
+    <details class="adv"><summary>細かい設定</summary>
+      <div class="row">
+        <input id="markLabel" placeholder="区切りの名前（例：決勝 1 本目）" style="flex:1; min-width:12em">
+        <button id="btnMark" class="pri">ここで区切る</button>
+      </div>
+      <p class="note">練習と本番などを分けたいときだけ。区切りを入れると、結果は「最後の区切りから後」を数えます。</p>
+      <div class="row">
+        <button id="btnExportJson">記録を書き出す（JSON）</button>
+        <button id="btnClear" class="warn">記録を全部消す</button>
+      </div>
+      <p class="note">その日の終わりに書き出しておくと安心です。</p>
+    </details>
   </div>
   <div id="gapList"></div>
   <div id="logList"></div>
-  <div class="card">
-    <div class="row">
-      <button id="btnExportJson">記録を書き出す（JSON）</button>
-      <button id="btnClear" class="warn">記録を全部消す</button>
-    </div>
-  </div>
 </section>
 
 <!-- 結果 -->
 <section id="tab-res">
   <div class="card">
-    <div class="row">
-      <label>数える範囲 <select id="resRange"><option value="mark">最後の区切りから</option><option value="all">全部</option></select></label>
-      <button id="btnPhoto">着地帯の写真を撮り直す</button>
-      <button id="btnPng" class="pri">画像にして送る</button>
-    </div>
+    <h2>④ 結果を送る</h2>
+    <div class="step"><button id="btnPng" class="pri">画像にして送る</button><span class="what">AirDrop か LINE で送る</span>
+      <label>数える範囲 <select id="resRange"><option value="mark">最後の区切りから</option><option value="all">全部</option></select></label></div>
     <p class="note">点は検出した着地の位置です。良い・悪いの判断はしません。写真の格子は 1 m ごと（太線＝キッカーの中心の延長）。</p>
+    <details class="adv"><summary>細かい設定</summary>
+      <div class="row">
+        <button id="btnPhoto">着地帯の写真を撮り直す</button>
+      </div>
+    </details>
   </div>
   <div id="resBody"></div>
 </section>
@@ -225,6 +273,7 @@
       if (b.dataset.tab === 'setup') { if (!setupFrame) grabFrame(); drawSetup(); }
       if (b.dataset.tab === 'log') renderLog();
       if (b.dataset.tab === 'res') renderResults();
+      if (b.dataset.tab === 'src') { foldSteps(); renderLiveData(); }
     };
   });
 
@@ -461,8 +510,8 @@
     var gen = ++loopGen; // a callback left from an earlier start() stops itself
     lastFrameAt = performance.now();
     keepAwake();
-    if (!again) setStatus(isFile ? '録画を処理中' : 'カメラを処理中');
-    if (!S.zones.some(function (z) { return z.enabled; })) setStatus('記録するエアがありません。「設定」で「このエアを記録する」に印を', true);
+    if (!again) { setStatus(isFile ? '録画を処理中' : 'カメラを処理中'); foldSteps(); }
+    if (!S.zones.some(function (z) { return z.enabled; })) setStatus('記録するエアがありません。「② 設定」の 5「記録する」に印を', true);
     var useRvfc = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
     var lastMedia = -1;
     var step = function (now, meta) {
@@ -655,9 +704,17 @@
     return { s: s, reg: reg, ctx: ctx };
   }
 
+  // width to draw a w x h picture at: fits the column and the screen height, so lines and labels keep their size
+  function fitW(cv, w, h) {
+    var box = cv.parentNode.clientWidth || document.querySelector('main').clientWidth;
+    if (!(w > 0 && h > 0)) return Math.max(200, Math.min(1080, box));
+    var hmax = Math.max(240, window.innerHeight - 90);
+    return Math.max(200, Math.min(1080, box, Math.floor(hmax * w / h)));
+  }
   function drawLive() {
     var cv = $('live');
-    var maxW = Math.min(1080, document.querySelector('main').clientWidth - 0);
+    var U0 = upright();
+    var maxW = fitW(cv, U0.w, U0.h);
     var r = drawUpright(cv, maxW);
     S.zones.forEach(function (z, zi) { drawZoneOverlay(r.ctx, z, r.s, r.reg, zi); });
     // tracks
@@ -741,9 +798,10 @@
     var ok = saveLog();
     for (var k = 0; !ok && k < LOG.length; k++) { if (LOG[k].thumb) { LOG[k].thumb = null; ok = saveLog(); } } // drop oldest thumbnails first
     if (ok) setStatus(z.name + '：着地を記録（' + S.laneNames[lane] + '）');
-    else setStatus('保存できません（端末の容量）。「記録」から書き出して、古い記録を消してください', true);
+    else setStatus('保存できません（端末の容量）。「③ 記録」→ 細かい設定 → 書き出してから、古い記録を消してください', true);
     if ($('tab-log').classList.contains('on')) renderLog();
     if ($('tab-res').classList.contains('on')) renderResults();
+    if ($('tab-src').classList.contains('on')) renderLiveData();
   }
   function takePhoto(zi) {
     var z = S.zones[zi];
@@ -850,6 +908,55 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
   }
 
+  // ---------- live summary on ① 映像 (counts, dot maps or the photo, the last landings) ----------
+  function foldSteps() {
+    if (camOn() && link.live() && !OUT.open() && S.zones.some(function (z) { return z.enabled && z.roi; })) $('srcSteps').open = false;
+  }
+  function renderLiveData() {
+    try { drawLiveData(); } catch (e) { $('liveData').innerHTML = '<p class="note">いまの記録を表示できません（記録は続いています。「③ 記録」で見られます）</p>'; }
+  }
+  function drawLiveData() {
+    var box = $('liveData');
+    var zs = [];
+    S.zones.forEach(function (z, zi) { if (z.roi && z.enabled) zs.push(zi); });
+    if (!zs.length) { box.innerHTML = '<h2>いまの記録</h2><p class="note">「② 設定」が済むと、ここに着地の回数と位置が出ます。</p>'; return; }
+    var m = lastMark();
+    box.innerHTML = '<h2>いまの記録<span class="sub">' + (($('resRange').value === 'mark' && m) ? '区切り「' + esc(m.label) + '」から' : '全部') + '・くわしくは「④ 結果」</span></h2>';
+    var gap = gapText(rangeFrom(), 1);
+    if (gap) { var gp = document.createElement('p'); gp.className = 'note warn-t'; gp.textContent = '映像が切れて記録が抜けた時間：' + gap.head; box.appendChild(gp); }
+    var boxW = Math.max(240, box.clientWidth - 26);
+    zs.forEach(function (zi) {
+      var z = S.zones[zi], c = calib(z), nl = laneCount(z);
+      if (zs.length > 1) { var h = document.createElement('h3'); h.textContent = z.name; box.appendChild(h); }
+      var lanes = document.createElement('div'); lanes.className = 'lanes';
+      for (var lane = 0; lane < nl; lane++) {
+        var ls = LOG.filter(function (l) { return l.zone === zi && l.lane === lane && inRange(l); });
+        var cell = document.createElement('div');
+        cell.innerHTML = '<div><span class="pill" style="background:' + LANE_COL[lane] + '">' + esc(S.laneNames[lane]) + '</span> <span class="big">' + ls.length + '</span> 回</div>';
+        if (c.ok) { var cv = document.createElement('canvas'); drawDotMap(cv, z, lane, ls, Math.min(260, Math.floor((boxW - 10 * (nl - 1)) / nl))); cell.appendChild(cv); }
+        lanes.appendChild(cell);
+      }
+      box.appendChild(lanes);
+      if (!c.ok && z.photo) {
+        var pc = document.createElement('canvas');
+        drawPhoto(pc, z, zi, c, boxW, function () {});
+        var cap = document.createElement('p'); cap.className = 'note'; cap.textContent = '点＝着地（写真は ' + fmtTime(z.photoTime) + '。cm は基準点を入れると出ます）';
+        box.appendChild(pc); box.appendChild(cap);
+      }
+      var recent = LOG.filter(function (l) { return l.zone === zi && inRange(l); }).slice(-4).reverse();
+      if (recent.length) {
+        var tb = document.createElement('table'); tb.className = 'recent';
+        tb.innerHTML = recent.map(function (l) {
+          return '<tr><td>' + fmtTime(l.time) + '</td><td><span class="pill" style="background:' + LANE_COL[l.lane] + '">' + esc(S.laneNames[l.lane]) + '</span></td><td>' + (c.ok ? fmtPos(z, l) : '') + '</td></tr>';
+        }).join('');
+        box.appendChild(tb);
+      } else {
+        var none = document.createElement('p'); none.className = 'note'; none.textContent = 'まだ着地の記録はありません';
+        box.appendChild(none);
+      }
+    });
+  }
+
   // ---------- results ----------
   function laneCount(z) { return z.divX !== null ? 2 : 1; }
   function renderResults() {
@@ -865,6 +972,7 @@
       var card = document.createElement('div'); card.className = 'card';
       card.innerHTML = '<h2>' + esc(z.name) + '</h2>';
       var c = calib(z);
+      if (c.ok) card.classList.add('maps');
       if (!c.ok) card.innerHTML += '<p class="note warn-t">cm に直せません：' + esc(c.why) + '。点は写真の上にだけ出します。</p>';
       var grid = document.createElement('div'); grid.className = 'grid2';
       for (var lane = 0; lane < laneCount(z); lane++) {
@@ -881,12 +989,12 @@
         var cap = document.createElement('p'); cap.className = 'note'; cap.textContent = '着地帯の写真（' + fmtTime(z.photoTime) + '）';
         card.appendChild(pc); card.appendChild(cap);
       } else {
-        card.innerHTML += '<p class="note">写真はまだありません（記録中に 2 分ごとに撮ります）</p>';
+        var np = document.createElement('p'); np.className = 'note'; np.textContent = '写真はまだありません（記録中に 2 分ごとに撮ります）'; card.appendChild(np);
       }
       box.appendChild(card);
     });
   }
-  $('resRange').onchange = renderResults;
+  $('resRange').onchange = function () { renderResults(); renderLiveData(); };
   $('btnPhoto').onclick = function () {
     if (!vid.videoWidth || noPicture()) { setStatus('映像がありません', true); return; }
     S.zones.forEach(function (z, zi) { if (z.roi) takePhoto(zi); });
@@ -909,20 +1017,21 @@
     // skier's right is on the image left (skier faces the camera): draw as the camera sees it
     var X = function (a) { return W / 2 - a * sc; }, Y = function (d) { return pad + (d - minDown) * sc; };
     ctx.font = '11px sans-serif';
+    var lstep = (2 * halfW) * 30 / (W - 2 * pad) > 100 ? 200 : 100; // about 30 px or more between labels
     for (var a = -halfW; a <= halfW; a += 50) {
       ctx.strokeStyle = a === 0 ? '#8a94a0' : (a % 100 === 0 ? '#333a42' : '#1f242a');
       ctx.lineWidth = a === 0 ? 2 : 1;
       ctx.beginPath(); ctx.moveTo(X(a), Y(minDown)); ctx.lineTo(X(a), Y(maxDown)); ctx.stroke();
-      if (a % 100 === 0 && a !== 0) { ctx.fillStyle = '#7d8792'; ctx.fillText((a > 0 ? '右' : '左') + Math.abs(a / 100) + 'm', X(a) - 12, 14); }
+      if (a % lstep === 0 && a !== 0) { ctx.fillStyle = '#7d8792'; ctx.fillText((a > 0 ? '右' : '左') + Math.abs(a / 100) + 'm', X(a) - 12, 14); }
     }
     for (var d = 0; d <= maxDown; d += 50) {
       ctx.strokeStyle = d % 100 === 0 ? '#333a42' : '#1f242a'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(X(halfW), Y(d)); ctx.lineTo(X(-halfW), Y(d)); ctx.stroke();
-      if (d % 100 === 0) { ctx.fillStyle = '#7d8792'; ctx.fillText(d / 100 + 'm', 2, Y(d) + 4); }
+      if (d % lstep === 0) { ctx.fillStyle = '#7d8792'; ctx.fillText(d / 100 + 'm', 2, Y(d) + 4); }
     }
     ctx.fillStyle = '#ff4fd8'; ctx.fillRect(X(0) - 20, Y(0) - 3, 40, 6);
     ctx.fillStyle = '#9aa3ad'; ctx.fillText('キッカー', X(0) + 24, Y(0) + 4);
-    ctx.fillText('左右は選手から見た向き（画面は下から見上げた並び）', 4, H - 6);
+    ctx.fillText(W < 300 ? '左右は選手から見た向き' : '左右は選手から見た向き（画面は下から見上げた並び）', 4, H - 6);
     var n = pts.length;
     pts.forEach(function (p, i) {
       var newest = i === n - 1;
@@ -1034,7 +1143,7 @@
   };
 
   // ---------- setup screen ----------
-  var setupFrame = null, mode = null, zoneIdx = 0, drag = null, pendingPt = null, setupView = null;
+  var setupFrame = null, mode = null, zoneIdx = 1, drag = null, pendingPt = null, setupView = null;
   function zoneNow() { return S.zones[zoneIdx]; }
   function grabFrame() {
     if (!vid.videoWidth) { setupFrame = null; return; }
@@ -1092,9 +1201,10 @@
   }
   $('btnGrab').onclick = function () { grabFrame(); if (!setupFrame) setStatus('先に「映像」でカメラか録画を始めてください', true); drawSetup(); };
   $('zoneSel').onchange = function () { zoneIdx = Number(this.value); syncSetupForm(); drawSetup(); };
+  $('zoneSel').value = String(zoneIdx);
   $('zoneOn').onchange = function () {
     if (this.checked && zoneIdx === 0 && !confirm(AIR1_NOTE + '。それでも記録しますか？')) { this.checked = false; return; }
-    zoneNow().enabled = this.checked; saveSettings(); drawSetup(); }; // the next frame flushes this air if it is now off
+    zoneNow().enabled = this.checked; saveSettings(); renderPts(); drawSetup(); }; // the next frame flushes this air if it is now off
   $('zoomRoi').onchange = drawSetup;
   $('lane0Name').onchange = function () { S.laneNames[0] = this.value || '画面左のコース'; saveSettings(); };
   $('lane1Name').onchange = function () { S.laneNames[1] = this.value || '画面右のコース'; saveSettings(); };
@@ -1132,13 +1242,14 @@
     var c = calib(z);
     $('calibState').innerHTML = c.ok ? '<span class="ok-t">cm に直せます（基準点 ' + c.n + ' 個）</span> ' +
       (c.n > 4 ? '点の合わなさ 最大 ' + c.maxErr.toFixed(0) + ' cm' : '4 個ちょうどでは合い具合を確かめられません。5 個以上あると確かめられます') : '<span class="warn-t">' + esc(c.why) + '</span>';
-    if (z.roi && z.divX === null) $('calibState').innerHTML += '<br><span class="note">コースの境がありません（1 コースとして追います）。2 本のコースなら「3. コースの境」をタップしてください。</span>';
+    if (z.roi && z.divX === null) $('calibState').innerHTML += '<br><span class="note">コースの境がありません（1 コースとして追います）。2 本のコースなら「コースの境」を押して、コースの間をタップしてください。</span>';
+    if (zoneIdx !== 0 && S.zones[0].enabled) $('calibState').innerHTML += '<br><span class="warn-t">第1エアも記録しています（試しだけ）。外すには：細かい設定 → エアを第1エア → 「記録する」の印を外す</span>';
     var zpr = zoneProblem(z);
     if (zpr && z.roi) $('calibState').innerHTML += '<br><span class="warn-t">' + esc(zpr) + '</span>';
   }
   function drawSetup() {
     var cv = $('setupCv'), z = zoneNow();
-    var maxW = Math.min(1080, document.querySelector('main').clientWidth);
+    var maxW = Math.min(1080, cv.parentNode.clientWidth || document.querySelector('main').clientWidth);
     if (!setupFrame) { cv.width = maxW; cv.height = 200; var c0 = cv.getContext('2d'); c0.fillStyle = '#000'; c0.fillRect(0, 0, cv.width, cv.height); c0.fillStyle = '#aaa'; c0.font = '16px sans-serif'; c0.fillText('映像がありません：「映像」で始めてから「いまのコマを使う」', 12, 30); setupView = null; return; }
     var reg = { x: 0, y: 0, w: setupFrame.width, h: setupFrame.height };
     if ($('zoomRoi').checked && z.roi) {
@@ -1213,6 +1324,7 @@
     };
   }
   syncSetupForm();
+  renderLiveData();
   renderStatus();
   if (!qs.get('src')) resumeAfterReload().catch(function () {});
   window.addEventListener('resize', function () { if ($('tab-setup').classList.contains('on')) drawSetup(); });

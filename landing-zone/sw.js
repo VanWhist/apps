@@ -6,7 +6,7 @@
  * so the device picks up the new files the next time it is online.
  * Nothing is sent anywhere; only these same-origin files are cached.
  */
-var VERSION = 'lz-2026-12-09a';
+var VERSION = 'lz-2026-12-09b';
 var FILES = ['./', './index.html', './detector.js', './geometry.js', './feed.js'];
 
 self.addEventListener('install', function (e) {
