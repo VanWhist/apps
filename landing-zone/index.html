@@ -1120,14 +1120,14 @@
         maps.push({ cv: cv, n: ls.length, lane: lane });
       }
       var mapH = c.ok ? Math.max.apply(null, maps.map(function (mm) { return mm.cv.height / (window.devicePixelRatio || 1); })) : 0;
-      parts.push({ h: 40 + mapH, draw: function (ctx, y) {
+      parts.push({ h: 40 + mapH + (c.ok ? 0 : 30), draw: function (ctx, y) {
         ctx.fillStyle = '#fff'; ctx.font = '22px sans-serif'; ctx.fillText(z.name, 16, y + 26);
         maps.forEach(function (mm, i) {
           var x = 16 + i * Math.floor((W - 40) / lanes);
           ctx.fillStyle = LANE_COL[mm.lane]; ctx.fillText(S.laneNames[mm.lane] + '  ' + mm.n + ' 回', x + 120, y + 26);
           if (c.ok) ctx.drawImage(mm.cv, x, y + 36, mm.cv.width / (window.devicePixelRatio || 1), mm.cv.height / (window.devicePixelRatio || 1));
         });
-        if (!c.ok) { ctx.fillStyle = '#ff6b5b'; ctx.font = '16px sans-serif'; ctx.fillText('cm 未校正：' + c.why, 360, y + 26); }
+        if (!c.ok) { ctx.fillStyle = '#ff6b5b'; ctx.font = '16px sans-serif'; ctx.fillText('cm 未校正：' + c.why, 16, y + 58, W - 32); }
       } });
       if (z.photo) {
         pending++;
