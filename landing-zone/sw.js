@@ -6,8 +6,8 @@
  * so the device picks up the new files the next time it is online.
  * Nothing is sent anywhere; only these same-origin files are cached.
  */
-var VERSION = 'lz-2026-12-09c';
-var FILES = ['./', './index.html', './detector.js', './geometry.js', './feed.js'];
+var VERSION = 'lz-2026-12-10a';
+var FILES = ['./', './index.html', './detector.js', './course.js', './geometry.js', './feed.js'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));

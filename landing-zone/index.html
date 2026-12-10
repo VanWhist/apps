@@ -60,6 +60,8 @@
   .next { margin:8px 0 0; font-size:14px; }
   #liveData .lanes { display:flex; flex-wrap:wrap; gap:10px; }
   #liveData .lanes > div { flex:1 1 150px; min-width:0; }
+  .clanes { display:flex; flex-wrap:wrap; gap:10px; }
+  .clanes > div, #liveData .clanes > div { flex:1 1 90px; min-width:0; }
   #liveData .recent { width:100%; font-size:14px; margin-top:6px; }
   #liveData .recent td { padding:3px 4px; }
   #liveData h3 { font-size:15px; margin:8px 0 4px; }
@@ -136,6 +138,12 @@
     <div class="step"><span class="n">5</span><label><input type="checkbox" id="zoneOn"> 記録する</label><span class="what">印を付けたら「① 映像」に戻す</span></div>
     <div class="step"><label><input type="checkbox" id="castShadows"> 照明で選手の影が雪に出ている</label><span class="what">ナイターは印のまま。影のない明るい昼は外す</span></div>
     <p id="calibState" class="note"></p>
+    <h2>中盤の本数<span class="sub">数えるときだけ</span></h2>
+    <div class="step"><span class="n">6</span><button class="mode" data-mode="course">中盤の枠</button>
+      <label>コースの数 <select id="courseLanes"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+      <span class="what">押すと枠が出ます。丸を指で動かして、第1エアの下〜第2エアの台の手前に合わせる。上は細く、下は広く。境の丸はコースの間に</span></div>
+    <div class="step"><span class="n">7</span><label><input type="checkbox" id="courseOn"> 本数を数える</label><span class="what">下の線を越えたら 1 本（通ってきたコースに）</span></div>
+    <p id="courseState" class="note"></p>
     <details class="adv"><summary>細かい設定</summary>
       <div class="row">
         <label>エア <select id="zoneSel"><option value="0">第1エア</option><option value="1" selected>第2エア</option></select></label>
@@ -212,6 +220,7 @@
       </div>
     </details>
   </div>
+  <div id="resCourse"></div>
   <div id="resBody"></div>
 </section>
 <video id="vid" playsinline muted></video>
@@ -219,11 +228,12 @@
 
 <script src="geometry.js"></script>
 <script src="detector.js"></script>
+<script src="course.js"></script>
 <script src="feed.js"></script>
 <script>
 (function () {
   'use strict';
-  var G = window.LZGeom, Det = window.LandingDetector;
+  var G = window.LZGeom, Det = window.LandingDetector, CC = window.CourseCounter;
   var $ = function (id) { return document.getElementById(id); };
   var LANE_COL = ['#ffb020', '#35c3ff'];
 
@@ -241,6 +251,10 @@
   var S = load('lz.settings.v1', null) || { rot: 1, laneNames: ['画面左のコース', '画面右のコース'], laneOffset: null, zones: [newZone('第1エア'), newZone('第2エア')] };
   var LOG = load('lz.landings.v1', []);
   var MARKS = load('lz.marks.v1', []);
+  var CLOG = load('lz.course.v1', []); // passes through the middle section: {time, lane, kind, span, speed, dur}
+  function saveCourse() { return save('lz.course.v1', CLOG); }
+  var CCOL = ['#ffb020', '#b4e05a', '#35c3ff', '#ff7ad1'];
+  if (!S.course) S.course = { enabled: false, lanes: 2, top: null, bottom: null, frame: null };
   var OUT = LZFeed.outages(load('lz.gaps.v1', []), onOutage); // times with no usable picture
   function saveGaps() { return save('lz.gaps.v1', OUT.list); }
   function saveSettings() { return save('lz.settings.v1', S); }
@@ -272,7 +286,7 @@
       document.querySelectorAll('main > section').forEach(function (s) { s.classList.toggle('on', s.id === 'tab-' + b.dataset.tab); });
       if (b.dataset.tab === 'setup') { if (!setupFrame) grabFrame(); drawSetup(); }
       if (b.dataset.tab === 'log') renderLog();
-      if (b.dataset.tab === 'res') renderResults();
+      if (b.dataset.tab === 'res') { renderResults(); renderCourseResults(); }
       if (b.dataset.tab === 'src') { foldSteps(); renderLiveData(); }
     };
   });
@@ -414,6 +428,7 @@
   }
   function stopAll() { // stopped on purpose: nothing is opened again
     haltSource();
+    dropCounter();
     OUT.stop(Date.now());
     localStorage.removeItem('lz.live.v1'); lastAlive = 0; if (letGo) letGo();
     if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
@@ -511,7 +526,7 @@
     lastFrameAt = performance.now();
     keepAwake();
     if (!again) { setStatus(isFile ? '録画を処理中' : 'カメラを処理中'); foldSteps(); }
-    if (!S.zones.some(function (z) { return z.enabled; })) setStatus('記録するエアがありません。「② 設定」の 5「記録する」に印を', true);
+    if (!S.zones.some(function (z) { return z.enabled; }) && !S.course.enabled) setStatus('記録するエアがありません。「② 設定」の 5「記録する」に印を', true);
     var useRvfc = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
     var lastMedia = -1;
     var step = function (now, meta) {
@@ -532,7 +547,7 @@
   }
 
   var lastDraw = 0, lastFrameAt = 0, loopErr = null;
-  vid.addEventListener('ended', function () { if (running && isFile) { flushDetectors(); running = false; setStatus('録画の終わりまで処理しました'); } });
+  vid.addEventListener('ended', function () { if (running && isFile) { flushDetectors(); dropCounter(); running = false; setStatus('録画の終わりまで処理しました'); } });
   // watchdog: frames stopped coming (signal lost, iPad paused the video, ...)
   setInterval(function () {
     if (camOn()) { keepAwake(); alive(); }
@@ -568,10 +583,130 @@
       try { processZone(z, zi, t, now); }
       catch (e) { if (now - lastZoneErr[zi] > 10000) { lastZoneErr[zi] = now; setStatus(z.name + '：処理でエラー：' + e.message, true); } }
     });
+    if (ok) {
+      try { processCourse(t, now); }
+      catch (e) { if (now - lastCourseErr > 10000) { lastCourseErr = now; setStatus('中盤の本数：処理でエラー：' + e.message, true); } }
+    }
     if (now - lastDraw > 66 && $('showLive').checked && $('tab-src').classList.contains('on')) { lastDraw = now; drawLive(); }
     if (now - lastStatus > 500) { lastStatus = now; renderStatus(); }
   }
-  var lastZoneErr = [0, 0];
+  var lastZoneErr = [0, 0], lastCourseErr = 0;
+
+  // ---------- passes through the middle section (course.js) ----------
+  var cc = null, ccT = -1, lastCourseProb = 0;
+  function courseProblem() {
+    var c = S.course;
+    if (!c.top || !c.bottom) return '中盤の枠がありません';
+    if (c.frame && vid.videoWidth) {
+      var U = upright();
+      if (c.frame.rot !== S.rot || c.frame.w !== U.w || c.frame.h !== U.h) return '枠を作ったときと映像の大きさか向きが違います。「② 設定」で 1「いまのコマを使う」、続けて 6「中盤の枠」を押すと作り直せます';
+    }
+    if (c.frame && c.bottom.y + 0.06 * (c.bottom.y - c.top.y) > c.frame.h) return '下の線が画面の下の端に近すぎます。少し上げてください';
+    return null;
+  }
+  function makeCounter() {
+    var c = S.course, L = CC.layout(c.top, c.bottom, upright());
+    var cv = document.createElement('canvas'); cv.width = L.W; cv.height = L.H;
+    var k = new CC({ width: L.W, height: L.H, top: L.top, bottom: L.bottom, castShadows: !S.noShadows });
+    k.lz = { L: L, ctx: cv.getContext('2d', { willReadFrequently: true }), gray: new Uint8Array(L.W * L.H), key: courseKey() };
+    return k;
+  }
+  function dropCounter() { if (cc) cc.flush().forEach(onPass); cc = null; } // passes still held are kept
+  function courseKey() { var c = S.course; return JSON.stringify([c.top, c.bottom, S.rot, vid.videoWidth, vid.videoHeight, !!S.noShadows]); }
+  function processCourse(t, now) {
+    if (!S.course.enabled) { dropCounter(); return; }
+    var pr = courseProblem();
+    if (pr) { dropCounter(); if (now - lastCourseProb > 10000) { lastCourseProb = now; setStatus('中盤の本数：数えられません。' + pr, true); } return; }
+    if (t > ccT && t - ccT < 1 / 31) return; // about 30 per second is enough
+    ccT = t;
+    if (cc && cc.lz.key !== courseKey()) dropCounter();
+    if (!cc) cc = makeCounter();
+    var L = cc.lz.L, m = G.roiTransform(S.rot, vid.videoWidth, vid.videoHeight, L.box, L.s);
+    cc.lz.ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    cc.lz.ctx.drawImage(vid, 0, 0);
+    cc.lz.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    var px = cc.lz.ctx.getImageData(0, 0, L.W, L.H).data, g = cc.lz.gray;
+    for (var i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
+    cc.push(g, t).forEach(onPass);
+  }
+  function onPass(ev) {
+    CLOG.push({ time: Date.now(), lanes: S.course.lanes, laneName: courseNames()[ev.lane], lane: ev.lane, kind: ev.kind, span: Math.round(ev.span * 100) / 100, speed: Math.round(ev.speed * 1000) / 1000, dur: Math.round(ev.dur * 10) / 10 });
+    saveCourse();
+    if ($('tab-src').classList.contains('on')) renderLiveData();
+    if ($('tab-res').classList.contains('on')) renderCourseResults();
+  }
+  function courseNames() {
+    var n = S.course.lanes;
+    if (n === 1) return ['中盤'];
+    if (n === 2) return ['左', '右'];
+    if (n === 3) return ['左', '中央', '右'];
+    return ['1', '2', '3', '4'];
+  }
+  // counts per lane: {run, slow, unsure}
+  function courseCounts() {
+    var n = S.course.lanes, out = [];
+    for (var i = 0; i < n; i++) out.push({ run: 0, slow: 0, unsure: 0 });
+    CLOG.forEach(function (p) { if (inRange(p) && (p.lanes || n) === n && p.lane < n) out[p.lane][p.kind]++; }); // passes from another number of courses are kept but not mixed in
+    return out;
+  }
+  // the lane strip: name, runs (big), then the slow / unsure ones
+  function courseHtml(big) {
+    var cs = courseCounts(), names = courseNames();
+    return '<div class="clanes">' + cs.map(function (c, i) {
+      return '<div><div><span class="pill" style="background:' + CCOL[i] + '">' + esc(names[i]) + '</span> <span class="big">' + c.run + '</span> 本</div>' +
+        '<div class="note">ゆっくり ' + c.slow + '・不確か ' + c.unsure + '</div></div>';
+    }).join('') + '</div>' + (CLOG.some(function (p) { return inRange(p) && p.lanes && p.lanes !== S.course.lanes; }) ? '<p class="note">コースの数を変える前の本数は、ここには入れていません（書き出しの JSON には残っています）</p>' : '') + (big ? '<p class="note">本＝滑走の速さで下の線を越えた数。ゆっくり＝横滑り・下見など、不確か＝下の線の近くで少しだけ見えたもの（数えていません）。良い・悪いの判断はしません。</p>' : '');
+  }
+  function renderCourseResults() {
+    var box = $('resCourse');
+    if (!S.course.enabled || !S.course.top) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="card"><h2>中盤を通った本数</h2>' + courseHtml(true) + '</div>';
+  }
+  function drawCourseOverlay(ctx, s, reg, handles) {
+    var c = S.course;
+    if (!c.top || !c.bottom) return;
+    var X = function (x) { return (x - reg.x) * s; }, Y = function (y) { return (y - reg.y) * s; }, n = c.lanes;
+    ctx.lineWidth = 2;
+    for (var i = 0; i <= n; i++) {
+      ctx.strokeStyle = (i === 0 || i === n) ? (c.enabled ? '#3dfdb0' : '#888') : '#fff';
+      if (i > 0 && i < n) ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(X(c.top.xs[i]), Y(c.top.y)); ctx.lineTo(X(c.bottom.xs[i]), Y(c.bottom.y)); ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.strokeStyle = c.enabled ? '#3dfdb0' : '#888';
+    ctx.beginPath(); ctx.moveTo(X(c.top.xs[0]), Y(c.top.y)); ctx.lineTo(X(c.top.xs[n]), Y(c.top.y)); ctx.stroke();
+    ctx.strokeStyle = '#ff4fd8';
+    ctx.beginPath(); ctx.moveTo(X(c.bottom.xs[0]), Y(c.bottom.y)); ctx.lineTo(X(c.bottom.xs[n]), Y(c.bottom.y)); ctx.stroke();
+    var names = courseNames();
+    ctx.font = '13px sans-serif';
+    for (i = 0; i < n; i++) {
+      ctx.fillStyle = CCOL[i];
+      ctx.fillText(names[i], X((c.bottom.xs[i] + c.bottom.xs[i + 1]) / 2) - 8, Y(c.bottom.y) - 6);
+    }
+    ctx.fillStyle = '#fff'; ctx.fillText('中盤' + (c.enabled ? '' : '（数えない）'), X(c.top.xs[0]) + 4, Y(c.top.y) - 6);
+    if (handles) ['top', 'bottom'].forEach(function (row) {
+      c[row].xs.forEach(function (x) {
+        ctx.fillStyle = 'rgba(61,253,176,0.35)'; ctx.strokeStyle = '#3dfdb0';
+        ctx.beginPath(); ctx.arc(X(x), Y(c[row].y), 12, 0, 7); ctx.fill(); ctx.stroke();
+      });
+    });
+  }
+  // a fresh frame, lanes split evenly
+  function defaultCourse(U) {
+    var c = S.course;
+    c.top = { y: Math.round(U.h * 0.2), xs: [] }; c.bottom = { y: Math.round(U.h * 0.6), xs: [] };
+    splitCourse(U.w * 0.38, U.w * 0.62, U.w * 0.2, U.w * 0.8);
+  }
+  function splitCourse(tl, tr, bl, br) {
+    var c = S.course, n = c.lanes;
+    c.top.xs = []; c.bottom.xs = [];
+    for (var i = 0; i <= n; i++) { c.top.xs.push(Math.round(tl + (tr - tl) * i / n)); c.bottom.xs.push(Math.round(bl + (br - bl) * i / n)); }
+  }
+  function renderCourseState() {
+    var c = S.course, el = $('courseState');
+    if (!c.top) { el.innerHTML = ''; return; }
+    var pr = courseProblem();
+    el.innerHTML = pr ? '<span class="warn-t">' + esc(pr) + '</span>' : (c.enabled ? '<span class="ok-t">中盤の本数を数えます（' + c.lanes + ' コース）</span>' : '中盤の枠があります。数えるなら 7 に印を');
+  }
   function processZone(z, zi, t, now) {
       if (!zoneReady(z)) {
         if (dets[zi]) dets[zi].flush().forEach(function (ev) { onLanding(zi, ev); });
@@ -730,6 +865,14 @@
         });
       });
     });
+    if (S.course.enabled) {
+      drawCourseOverlay(r.ctx, r.s, r.reg, false);
+      if (cc) cc.live().forEach(function (p) {
+        var L = cc.lz.L;
+        r.ctx.fillStyle = p.counted ? '#ff4fd8' : '#3dfdb0';
+        r.ctx.fillRect((L.box.x + p.x / L.s - r.reg.x) * r.s - 3, (L.box.y + p.y / L.s - r.reg.y) * r.s - 3, 6, 6);
+      });
+    }
     var n = LOG.filter(function (l) { return !l.deleted; }).length;
     $('liveNote').textContent = '映像 ' + vid.videoWidth + '×' + vid.videoHeight + '　記録した着地 ' + n + ' 回';
   }
@@ -885,14 +1028,16 @@
     save('lz.marks.v1', MARKS); $('markLabel').value = ''; renderLog();
   };
   $('btnClear').onclick = function () {
-    if (!confirm('着地の記録・区切り・映像が切れた時間の記録を全部消します。元に戻せません。よろしいですか？')) return;
-    LOG = []; MARKS = []; if (!camOn()) OUT.stop(Date.now()); OUT.clear(Date.now()); saveGaps(); saveLog(); save('lz.marks.v1', MARKS); renderLog();
+    if (!confirm('着地の記録・中盤の本数・区切り・映像が切れた時間の記録を全部消します。元に戻せません。よろしいですか？')) return;
+    cc = null; // passes held for merging go too
+    LOG = []; MARKS = []; CLOG = []; if (!camOn()) OUT.stop(Date.now()); OUT.clear(Date.now()); saveGaps(); saveLog(); saveCourse(); save('lz.marks.v1', MARKS); renderLog(); renderCourseResults(); renderLiveData();
   };
   $('btnExportJson').onclick = function () {
     var data = { exported: new Date().toISOString(), settings: Object.assign({}, S, { zones: S.zones.map(function (z) { return Object.assign({}, z, { photo: null }); }) }),
       marks: MARKS,
       outages: OUT.list.map(function (g) { return { from: new Date(g.from).toISOString(), to: g.to === null || g.unknown ? null : new Date(g.to).toISOString(), sec: g.to === null || g.unknown ? null : Math.round((g.to - g.from) / 100) / 10, why: g.why, stopped: !!g.stopped, ongoing: g.to === null, endUnknown: !!g.unknown }; }),
-      landings: LOG.map(function (l) { var c = toCm(S.zones[l.zone], l.lane, l.xf, l.yf); return Object.assign({}, l, { thumb: undefined, cm: c }); }) };
+      landings: LOG.map(function (l) { var c = toCm(S.zones[l.zone], l.lane, l.xf, l.yf); return Object.assign({}, l, { thumb: undefined, cm: c }); }),
+      coursePasses: CLOG.map(function (p) { return Object.assign({ at: new Date(p.time).toISOString(), laneName: (p.lanes || S.course.lanes) === S.course.lanes ? courseNames()[p.lane] : undefined }, p); }) };
     offerFile(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), 'landings_' + stamp() + '.json');
   };
   function stamp() { var d = new Date(); return d.toISOString().slice(0, 16).replace(/[-:T]/g, ''); }
@@ -910,7 +1055,7 @@
 
   // ---------- live summary on ① 映像 (counts, dot maps or the photo, the last landings) ----------
   function foldSteps() {
-    if (camOn() && link.live() && !OUT.open() && S.zones.some(function (z) { return z.enabled && z.roi; })) $('srcSteps').open = false;
+    if (camOn() && link.live() && !OUT.open() && (S.zones.some(function (z) { return z.enabled && z.roi; }) || (S.course.enabled && S.course.top))) $('srcSteps').open = false;
   }
   function renderLiveData() {
     try { drawLiveData(); } catch (e) { $('liveData').innerHTML = '<p class="note">いまの記録を表示できません（記録は続いています。「③ 記録」で見られます）</p>'; }
@@ -919,11 +1064,17 @@
     var box = $('liveData');
     var zs = [];
     S.zones.forEach(function (z, zi) { if (z.roi && z.enabled) zs.push(zi); });
-    if (!zs.length) { box.innerHTML = '<h2>いまの記録</h2><p class="note">「② 設定」が済むと、ここに着地の回数と位置が出ます。</p>'; return; }
+    var counting = S.course.enabled && S.course.top;
+    if (!zs.length && !counting) { box.innerHTML = '<h2>いまの記録</h2><p class="note">「② 設定」が済むと、ここに着地の回数と位置が出ます。</p>'; return; }
     var m = lastMark();
     box.innerHTML = '<h2>いまの記録<span class="sub">' + (($('resRange').value === 'mark' && m) ? '区切り「' + esc(m.label) + '」から' : '全部') + '・くわしくは「④ 結果」</span></h2>';
     var gap = gapText(rangeFrom(), 1);
     if (gap) { var gp = document.createElement('p'); gp.className = 'note warn-t'; gp.textContent = '映像が切れて記録が抜けた時間：' + gap.head; box.appendChild(gp); }
+    if (counting) {
+      var ch = document.createElement('div'); ch.innerHTML = '<h3>中盤を通った本数</h3>' + courseHtml(false);
+      box.appendChild(ch);
+      if (zs.length) { var h2 = document.createElement('h3'); h2.textContent = '着地'; box.appendChild(h2); }
+    }
     var boxW = Math.max(240, box.clientWidth - 26);
     zs.forEach(function (zi) {
       var z = S.zones[zi], c = calib(z), nl = laneCount(z);
@@ -994,7 +1145,7 @@
       box.appendChild(card);
     });
   }
-  $('resRange').onchange = function () { renderResults(); renderLiveData(); };
+  $('resRange').onchange = function () { renderResults(); renderCourseResults(); renderLiveData(); };
   $('btnPhoto').onclick = function () {
     if (!vid.videoWidth || noPicture()) { setStatus('映像がありません', true); return; }
     S.zones.forEach(function (z, zi) { if (z.roi) takePhoto(zi); });
@@ -1105,9 +1256,21 @@
       }
       var y = top;
       parts.forEach(function (p) { p.draw(ctx, y); y += p.h + 10; });
-      if (!parts.length) { setStatus('画像に入れるものがありません（第 2 エアの範囲を設定してください）', true); return; }
+      if (!parts.length) { setStatus('画像に入れるものがありません（第 2 エアの範囲か中盤の枠を設定してください）', true); return; }
       out.toBlob(function (b) { offerFile(b, 'landings_' + stamp() + '.png'); }, 'image/png');
     };
+    if (S.course.enabled && S.course.top) {
+      var cs = courseCounts(), names = courseNames();
+      parts.push({ h: 70, draw: function (ctx, y) {
+        ctx.fillStyle = '#fff'; ctx.font = '22px sans-serif'; ctx.fillText('中盤を通った本数', 16, y + 26);
+        var w = Math.floor((W - 32) / cs.length);
+        cs.forEach(function (c, i) {
+          var x = 16 + i * w;
+          ctx.fillStyle = CCOL[i]; ctx.font = '22px sans-serif'; ctx.fillText(names[i] + '  ' + c.run + ' 本', x, y + 56);
+          ctx.fillStyle = '#aaa'; ctx.font = '15px sans-serif'; ctx.fillText('ゆっくり ' + c.slow + '・不確か ' + c.unsure, x + 150, y + 56, w - 160);
+        });
+      } });
+    }
     S.zones.forEach(function (z, zi) {
       if (!z.roi || zi === 0) return; // 1st air: trial only, not sent to phones
       var c = calib(z);
@@ -1215,10 +1378,30 @@
   function setMode(m) { mode = m; document.querySelectorAll('.mode').forEach(function (x) { x.classList.toggle('on', x.dataset.mode === mode); }); }
   function stampFrame(z) { if (setupFrame) z.frame = { rot: S.rot, w: setupFrame.width, h: setupFrame.height }; }
   document.querySelectorAll('.mode').forEach(function (b) {
-    b.onclick = function () { setMode(mode === b.dataset.mode ? null : b.dataset.mode); };
+    b.onclick = function () {
+      if (b.dataset.mode === 'course' && mode !== 'course') {
+        if (!setupFrame) { setStatus('先に 1「いまのコマを使う」を押してください', true); return; }
+        var f = S.course.frame, other = S.course.top && f && (f.rot !== S.rot || f.w !== setupFrame.width || f.h !== setupFrame.height);
+        if (other && !confirm('中盤の枠は、別の大きさか向きの映像で作られています。作り直しますか？')) return;
+        if (!S.course.top || other) { defaultCourse({ w: setupFrame.width, h: setupFrame.height }); S.course.frame = { rot: S.rot, w: setupFrame.width, h: setupFrame.height }; saveSettings(); dropCounter(); renderCourseState(); }
+      }
+      setMode(mode === b.dataset.mode ? null : b.dataset.mode); drawSetup();
+    };
   });
+  $('courseLanes').onchange = function () {
+    dropCounter(); // passes still held belong to the old split
+    var c = S.course, n = Number(this.value);
+    if (c.top) { var t = c.top.xs, b = c.bottom.xs; c.lanes = n; splitCourse(t[0], t[t.length - 1], b[0], b[b.length - 1]); }
+    else c.lanes = n;
+    saveSettings(); renderCourseState(); drawSetup(); renderCourseResults(); renderLiveData();
+  };
+  $('courseOn').onchange = function () {
+    if (this.checked && !S.course.top) { this.checked = false; setStatus('先に 6「中盤の枠」を押して枠を作ってください', true); return; }
+    S.course.enabled = this.checked; saveSettings(); dropCounter(); renderCourseState(); drawSetup(); renderLiveData();
+  };
   function syncSetupForm() {
     var z = zoneNow();
+    $('courseLanes').value = String(S.course.lanes); $('courseOn').checked = !!S.course.enabled; renderCourseState();
     $('zoneOn').checked = z.enabled;
     $('lane0Name').value = S.laneNames[0]; $('lane1Name').value = S.laneNames[1];
     $('laneOffset').value = S.laneOffset === null ? '' : S.laneOffset;
@@ -1262,6 +1445,7 @@
     ctx.drawImage(setupFrame, reg.x, reg.y, reg.w, reg.h, 0, 0, cv.width, cv.height);
     setupView = { s: s, reg: reg };
     S.zones.forEach(function (zz, zi) { drawZoneOverlay(ctx, zz, s, reg, zi); });
+    drawCourseOverlay(ctx, s, reg, mode === 'course');
     if (drag) { ctx.strokeStyle = '#fff'; ctx.setLineDash([4, 4]); ctx.strokeRect(drag.x0, drag.y0, drag.x1 - drag.x0, drag.y1 - drag.y0); ctx.setLineDash([]); }
     if (pendingPt) { ctx.strokeStyle = '#ff3b30'; ctx.lineWidth = 2; var px = (pendingPt.x - reg.x) * s, py = (pendingPt.y - reg.y) * s; ctx.beginPath(); ctx.arc(px, py, 8, 0, 7); ctx.stroke(); }
   }
@@ -1270,16 +1454,37 @@
     var cx = (e.clientX - r.left) * cv.width / r.width, cy = (e.clientY - r.top) * cv.height / r.height;
     return { cx: cx, cy: cy, x: setupView.reg.x + cx / setupView.s, y: setupView.reg.y + cy / setupView.s };
   }
+  var cdrag = null; // dragging a handle of the middle-section frame: {row, i}
+  function courseHandle(p) {
+    var c = S.course, best = null, bd = 30 / setupView.s; // about 30 px on the screen
+    ['top', 'bottom'].forEach(function (row) {
+      c[row].xs.forEach(function (x, i) { var d = Math.hypot(p.x - x, p.y - c[row].y); if (d < bd) { bd = d; best = { row: row, i: i }; } });
+    });
+    return best;
+  }
+  function moveHandle(h, p) {
+    var c = S.course, xs = c[h.row].xs, n = xs.length - 1, gap = 8;
+    var lo = h.i > 0 ? xs[h.i - 1] + gap : 0, hi = h.i < n ? xs[h.i + 1] - gap : setupFrame.width;
+    xs[h.i] = Math.round(Math.max(lo, Math.min(hi, p.x)));
+    var y = Math.round(Math.max(0, Math.min(setupFrame.height, p.y)));
+    if (h.row === 'top') c.top.y = Math.min(y, c.bottom.y - 40);
+    else c.bottom.y = Math.max(c.top.y + 40, Math.min(y, Math.round(setupFrame.height - 0.08 * (y - c.top.y)))); // room below the line to see the skier cross it
+  }
   $('setupCv').addEventListener('pointerdown', function (e) {
     if (!setupView || !mode) return;
     var p = evPos(e), z = zoneNow();
+    if (mode === 'course') { cdrag = courseHandle(p); if (cdrag) this.setPointerCapture(e.pointerId); return; }
     if (mode === 'roi') { drag = { x0: p.cx, y0: p.cy, x1: p.cx, y1: p.cy, ux: p.x, uy: p.y }; this.setPointerCapture(e.pointerId); }
     else if (mode === 'lip') { z.lipY = Math.round(p.y); stampFrame(z); captureRef(zoneIdx); saveSettings(); resetDetectors(); setMode(null); renderPts(); drawSetup(); }
     else if (mode === 'div') { z.divX = Math.round(p.x); saveSettings(); resetDetectors(); setMode(null); drawSetup(); }
     else if (mode === 'pt') { pendingPt = { x: p.x, y: p.y }; $('ptForm').style.display = ''; $('ptLane').value = (z.divX !== null && p.x > z.divX) ? '1' : '0'; drawSetup(); }
   });
-  $('setupCv').addEventListener('pointermove', function (e) { if (!drag) return; var p = evPos(e); drag.x1 = p.cx; drag.y1 = p.cy; drag.vx = p.x; drag.vy = p.y; drawSetup(); });
+  $('setupCv').addEventListener('pointermove', function (e) {
+    if (cdrag) { moveHandle(cdrag, evPos(e)); drawSetup(); return; }
+    if (!drag) return; var p = evPos(e); drag.x1 = p.cx; drag.y1 = p.cy; drag.vx = p.x; drag.vy = p.y; drawSetup(); });
+  $('setupCv').addEventListener('pointercancel', function () { if (cdrag) { cdrag = null; saveSettings(); dropCounter(); drawSetup(); } drag = null; });
   $('setupCv').addEventListener('pointerup', function (e) {
+    if (cdrag) { cdrag = null; S.course.frame = setupFrame ? { rot: S.rot, w: setupFrame.width, h: setupFrame.height } : S.course.frame; saveSettings(); dropCounter(); renderCourseState(); drawSetup(); return; }
     if (!drag) return;
     var p = evPos(e), z = zoneNow();
     var x0 = Math.min(drag.ux, p.x), x1 = Math.max(drag.ux, p.x), y0 = Math.min(drag.uy, p.y), y1 = Math.max(drag.uy, p.y);
@@ -1324,12 +1529,13 @@
     };
   }
   syncSetupForm();
+  renderCourseResults();
   renderLiveData();
   renderStatus();
   if (!qs.get('src')) resumeAfterReload().catch(function () {});
   window.addEventListener('resize', function () { if ($('tab-setup').classList.contains('on')) drawSetup(); });
   // for the offline checks
-  window.__lz = { S: S, LOG: function () { return LOG; }, dets: function () { return dets; }, OUT: OUT, link: link, pic: pic, settle: function () { return settle; } };
+  window.__lz = { S: S, LOG: function () { return LOG; }, CLOG: function () { return CLOG; }, cc: function () { return cc; }, dets: function () { return dets; }, OUT: OUT, link: link, pic: pic, settle: function () { return settle; } };
 })();
 </script>
 <script>
@@ -1339,7 +1545,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
 // page keeps its own copy too, refills it whenever it is online, and says
 // whether it can be opened with no network.
 (function () {
-  var FILES = ['./', './index.html', './detector.js', './geometry.js', './feed.js'];
+  var FILES = ['./', './index.html', './detector.js', './course.js', './geometry.js', './feed.js'];
   var el = document.getElementById('offlineState');
   function show() {
     if (!('caches' in window) || !window.isSecureContext) { el.textContent = '通信なしで開く準備：この開き方ではできません（https で開いてください）'; return; }
