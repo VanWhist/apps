@@ -69,6 +69,11 @@ input,select,textarea{font:inherit;font-size:18px;background:#0b1220;color:var(-
 dialog{background:var(--card);color:var(--tx);border:0;border-radius:14px;width:92%;max-width:480px}
 dialog::backdrop{background:#000a}
 label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
+.phgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.phgrid .ph{background:#0b1220;border-radius:10px;padding:6px;text-align:center;font-size:14px;font-weight:700}
+.phgrid img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#000;display:block;margin-bottom:4px}
+#bigDlg img{width:100%;border-radius:8px}
+label.phcam{display:flex;align-items:center;justify-content:center;margin:0;font-size:20px;font-weight:900;border-radius:12px}
 .gear{font:inherit;font-size:14px;font-weight:800;padding:6px 10px;border-radius:10px;border:1px solid var(--acc);background:none;color:var(--acc)}
 .qround{display:flex;gap:6px;margin-top:6px;overflow-x:auto}
 .qround button{flex:1 0 auto;min-height:36px;padding:0 10px;border-radius:18px;border:1px solid var(--line);background:none;color:var(--mut);font:inherit;font-size:14px;font-weight:700}
@@ -126,7 +131,7 @@ body.test header{background:#3b2f05}
   </div>
   <div class="card">
     <div class="row"><button class="big b-gray" style="min-height:52px;font-size:16px" onclick="undo()">↶ 直前を取り消す</button>
-    <button class="big b-gray" style="min-height:52px;font-size:16px" onclick="memo()">✎ メモ</button></div>
+    <button class="big b-gray" style="min-height:52px;font-size:16px" onclick="memo()">✎ メモ</button><button class="big b-gray" style="min-height:52px;font-size:16px" onclick="photoAny()">📷 写真</button></div>
   </div>
   <div class="card"><h2>この端末の直近の記録</h2><div class="log" id="myLog"></div></div>
 </section>
@@ -157,6 +162,7 @@ body.test header{background:#3b2f05}
 <!-- 状況 -->
 <section class="pane" id="p-stat">
   <div id="alertBox"></div>
+  <div class="card" id="phCard" style="display:none"><h2>📷 着地の写真（レーンごとの最新）</h2><div id="phGrid" class="phgrid"></div></div>
   <div class="card">
     <div class="stat">
       <div class="s"><div class="k">最後に記録</div><div class="n" id="sLast">–</div><div class="k">人目</div></div>
@@ -213,11 +219,23 @@ body.test header{background:#3b2f05}
   <div style="margin-top:14px;text-align:center"><a id="modeLink" style="color:var(--mut);font-size:14px"></a></div>
 </dialog>
 
+<dialog id="bigDlg" onclick="this.close()" style="padding:6px;width:98%;max-width:900px"><img id="bigImg"><div id="bigCap" style="text-align:center;font-weight:800;padding:6px"></div></dialog>
 <dialog id="phDlg" style="background:#f59e0b;color:#000">
+  <div id="ph1">
   <div style="font-size:64px;text-align:center">📷</div>
   <div id="phMsg" style="font-size:26px;font-weight:900;text-align:center;line-height:1.4"></div>
   <p style="text-align:center;font-weight:700">着地の写真を撮ってください</p>
-  <div class="row" style="margin-top:12px"><button class="big" style="background:#334155" onclick="$('phDlg').close()">あとで</button><button class="big" style="background:#000" onclick="photoDone()">撮った</button></div>
+  <div class="row" style="margin-top:12px"><button class="big" style="background:#334155" onclick="$('phDlg').close()">あとで</button><label class="big phcam" style="background:#000;color:#fff">📷 撮る<input type="file" accept="image/*" capture="environment" id="phFile" style="display:none" onchange="photoTaken(this)"></label></div>
+  <div style="text-align:center;margin-top:10px"><a style="color:#000;font-size:14px;text-decoration:underline" onclick="photoDone()">撮らずに「撮った」とだけ記録</a></div>
+  </div>
+  <div id="ph2" style="display:none">
+  <div id="phMsg2" style="font-size:20px;font-weight:900;text-align:center"></div>
+  <img id="phImg" style="width:100%;max-height:40vh;object-fit:contain;border-radius:10px;margin:8px 0;background:#000">
+  <button class="big" style="background:#06c755;color:#fff;width:100%;min-height:64px;font-size:20px" onclick="photoShare()">LINEで送る・写真に保存</button>
+  <div class="mut" style="color:#000;text-align:center;font-size:13px;margin-top:4px">共有画面で LINE か「画像を保存」を選べます</div>
+  <div id="phUp" style="text-align:center;font-weight:900;margin-top:8px"></div>
+  <div class="row" style="margin-top:10px"><button class="big" style="background:#334155" onclick="$('phDlg').close()">閉じる</button></div>
+  </div>
 </dialog>
 
 <dialog id="depDlg">
@@ -716,9 +734,34 @@ function checkPhoto(L) {
   const n = nos.size, key = 'ph_' + sesKey() + '|' + L + '|' + n;
   if (!n || n % 3 || load(key, 0)) return;
   save(key, 1); phLane = L; phN = n;
-  $('phMsg').innerHTML = `${L}番レーン<br>${n}人 通過`; $('phDlg').showModal();
+  openPhoto(`${L}番レーン<br>${n}人 通過`);
 }
-function photoDone() { add({ type: 'photo', lane: phLane, no: nextNo, note: `${phLane}番レーン ${phN}人通過後` }); $('phDlg').close(); toast('📷 写真を記録'); }
+let phFile = null;
+function openPhoto(msg) { $('phMsg').innerHTML = msg; $('ph1').style.display = ''; $('ph2').style.display = 'none'; $('phFile').value = ''; $('phDlg').showModal(); }
+function photoAny() { phLane = lane || ''; phN = nextNo; openPhoto(`${nextNo}人目のところ<br>${lane ? lane + '番レーン' : ''}`); }
+function photoDone() { add({ type: 'photo', lane: phLane, no: nextNo, note: phLane ? `${phLane}番レーン ${phN}人通過後` : `${phN}人目` }); $('phDlg').close(); toast('📷 写真を記録'); }
+function photoTaken(inp) {
+  const f = inp.files && inp.files[0]; if (!f) return;
+  const r = add({ type: 'photo', lane: phLane, no: nextNo, target: 'img', note: (phLane ? `${phLane}番レーン ${phN}人通過後` : `${phN}人目`) + '（アプリで撮影）' });
+  $('phUp').textContent = '縮小中…';
+  shrink(f).then(b64 => { imgCache[r.id] = b64; return idbPut({ id: r.id, b64, name: '' }); }).then(() => { $('phUp').textContent = 'アプリに送信中…'; flushPhotos(); })
+    .catch(e => { $('phUp').textContent = '縮小に失敗：LINEで送ってください'; });
+  const ext = (f.name.match(/\.\w+$/) || ['.jpg'])[0];
+  const name = `着地_${dispV(ses.venue)}_${ses.round}_${phLane ? phLane + '番_' : ''}${phN}人後_${hm(r.ts).replace(':', '')}${ext}`;
+  phFile = new File([f], name, { type: f.type || 'image/jpeg' });
+  $('phImg').src = URL.createObjectURL(f);
+  $('phMsg2').innerHTML = `📷 ${phLane ? phLane + '番レーン ' : ''}${phN}人通過後`;
+  $('ph1').style.display = 'none'; $('ph2').style.display = '';
+}
+async function photoShare() {
+  if (!phFile) return;
+  const text = `【着地】${dispV(ses.venue)} ${ses.round} ${phLane ? phLane + '番レーン ' : ''}${phN}人通過後`;
+  if (navigator.canShare && navigator.canShare({ files: [phFile] })) {
+    try { await navigator.share({ files: [phFile], text }); } catch (e) { }
+  } else {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(phFile); a.download = phFile.name; a.click(); toast('この端末では共有できないので保存しました');
+  }
+}
 function nextSkier() { checkPhoto(lane); lane = ''; paintLane(); doneAir = {}; pick1(''); bump(1); window.scrollTo(0, 0); }
 function bump(d) { nextNo = Math.max(1, nextNo + d); save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); }
 function toggleYu() { yu = !yu; $('yuBtn').classList.toggle('on', yu); }
@@ -806,14 +849,68 @@ function render() {
   $('st1').innerHTML = b1.html; $('st2').innerHTML = b2.html;
   const al = [b1.b5 >= 2 ? `1エアで直近5人中${b1.b5}人埋まり` : '', b2.b5 >= 2 ? `2エアで直近5人中${b2.b5}人埋まり` : ''].filter(Boolean);
   $('alertBox').innerHTML = al.length ? `<div class="alert">⚠ ${al.join('<br>')}</div>` : '';
+  paintPhotos(C);
 }
 function toast(t) { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 1600); }
+
+// ---- 写真（端末で縮小→IndexedDBにためて送信。電波が戻ったら自動で送り直す） ----
+const imgCache = {};
+function shrink(f, max = 1600, q = 0.8) {
+  return new Promise((ok, ng) => {
+    const u = URL.createObjectURL(f), im = new Image();
+    im.onload = () => { const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)); const c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', q).split(',')[1]); };
+    im.onerror = ng; im.src = u;
+  });
+}
+let _db = null;
+function idb() { return _db || (_db = new Promise((ok, ng) => { const q = indexedDB.open('l1a_photos', 1); q.onupgradeneeded = () => q.result.createObjectStore('p', { keyPath: 'id' }); q.onsuccess = () => ok(q.result); q.onerror = () => ng(q.error); })); }
+const idbDo = (mode, fn) => idb().then(db => new Promise((ok, ng) => { const t = db.transaction('p', mode), st = t.objectStore('p'); const q = fn(st); t.oncomplete = () => ok(q && q.result); t.onerror = () => ng(t.error); }));
+const idbPut = v => idbDo('readwrite', st => st.put(v));
+const idbDel = id => idbDo('readwrite', st => st.delete(id));
+const idbAll = () => idbDo('readonly', st => st.getAll());
+let phPending = 0, phBusy = false;
+async function flushPhotos() {
+  if (!API || phBusy) return; phBusy = true;
+  try {
+    const list = await idbAll(); phPending = list.length; setSync();
+    for (const p of list) {
+      if (queue.some(r => r.id === p.id)) await flush();
+      const j = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ photo: { id: p.id, b64: p.b64 } }) }).then(r => r.json());
+      if (j.ok && (j.saved || j.dup)) { await idbDel(p.id); phPending--; setSync(); if ($('phDlg').open && $('ph2').style.display === '') $('phUp').textContent = '✓ アプリに送信済み'; }
+    }
+  } catch (e) { if ($('phDlg').open) $('phUp').textContent = '電波待ち：つながったら自動で送ります'; }
+  finally { phBusy = false; setSync(); }
+}
+async function getImg(id) {
+  if (imgCache[id]) return imgCache[id];
+  try { const l = (await idbAll()).find(p => p.id === id); if (l) return imgCache[id] = l.b64; } catch (e) { }
+  if (!API) return null;
+  try { const j = await fetch(API + '?photo=' + encodeURIComponent(id)).then(r => r.json()); if (j.ok) return imgCache[id] = j.b64; } catch (e) { }
+  return null;
+}
+let seenPh = null;
+function paintPhotos(C) {
+  const ps = C.filter(r => r.type === 'photo' && r.target === 'img');
+  $('phCard').style.display = ps.length ? '' : 'none'; if (!ps.length) return;
+  const by = {}; ps.forEach(r => by[r.lane || '-'] = r);
+  const ks = Object.keys(by).sort();
+  const sig = ks.map(k => by[k].id).join(',');
+  if (seenPh !== null && sig !== seenPh && ps.some(r => !mine.some(m => m.id === r.id) && !seenPh.includes(r.id)) && $('p-stat').classList.contains('on')) { try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { } toast('📷 新しい写真'); }
+  if (sig === $('phGrid').dataset.sig) return; $('phGrid').dataset.sig = sig; seenPh = sig;
+  $('phGrid').innerHTML = ks.map(k => { const r = by[k]; const ago = Math.max(0, Math.round((Date.now() - r.ts) / 60000));
+    return `<div class="ph" onclick="bigPh('${r.id}')"><img id="im_${r.id}" alt="">${k === '-' ? '' : k + '番 '}${String(r.note || '').replace(/^\d+番レーン /, '').replace('（アプリで撮影）', '')}<br><span class="mut">${hm(r.ts)}（<span data-ts="${r.ts}">${ago}</span>分前）${r.who ? ' ' + r.who : ''}</span></div>`; }).join('');
+  ks.forEach(k => { const id = by[k].id; getImg(id).then(b => { const el = $('im_' + id); if (el && b) el.src = 'data:image/jpeg;base64,' + b; else if (el) el.alt = '送信待ち'; }); });
+}
+function bigPh(id) { const el = $('im_' + id); if (!el || !el.src) return; $('bigImg').src = el.src; $('bigCap').textContent = el.parentElement.textContent; $('bigDlg').showModal(); }
 
 // ---- sync ----
 function setSync() {
   const s = $('sync');
   if (!API) { s.textContent = '端末内のみ'; s.className = 'sync'; return }
-  s.textContent = queue.length ? `未送信 ${queue.length}` : '送信済み'; s.className = 'sync ' + (queue.length ? 'ng' : 'ok');
+  const n = queue.length + phPending;
+  s.textContent = n ? `未送信 ${queue.length}${phPending ? ' 📷' + phPending : ''}` : '送信済み'; s.className = 'sync ' + (n ? 'ng' : 'ok');
 }
 let busy = false;
 async function flush() {
@@ -832,11 +929,12 @@ async function pull() {
     const j = await res.json(); if (j.ok) { remote = j.rows; render(); const t = slText(); if (t !== window._slt) { window._slt = t; SL = parseSL(t); paintSL(); } }
   } catch (e) { }
 }
-window.addEventListener('online', flush);
-setInterval(() => { flush(); pull(); }, 20000);
+window.addEventListener('online', () => { flush(); flushPhotos(); });
+let tick = 0;
+setInterval(() => { tick++; const st = $('p-stat').classList.contains('on'); if (st || tick % 2 === 0) { flush(); pull(); } if (tick % 3 === 0) flushPhotos(); document.querySelectorAll('[data-ts]').forEach(e => e.textContent = Math.max(0, Math.round((Date.now() - +e.dataset.ts) / 60000))); }, 10000);
 
 if (TEST) { document.body.classList.add('test'); $('testBar').style.display = ''; document.title = '【テスト】' + document.title; }
-SL = parseSL(slText()); paintHead(); buildLanes(); paintSL(); drawLand(); render(); setSync(); flush(); pull();
+SL = parseSL(slText()); paintHead(); buildLanes(); paintSL(); drawLand(); render(); setSync(); flush(); pull(); flushPhotos();
 if (!ses.who) openSes();
 </script>
 </body>
