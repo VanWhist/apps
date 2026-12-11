@@ -745,7 +745,7 @@ function dnf() { if (tooFast()) return; add({ type: 'run', no: nextNo, lane, air
 let phLane = '', phN = 0;
 function checkPhoto(L) {
   if (!L) return;
-  const nos = new Set(cur().filter(r => r.type === 'run' && r.lane === L && !voided.has(r.id)).map(r => r.no));
+  const nos = new Set(cur().filter(r => (r.type === 'run' || r.type === 'skip') && r.lane === L && !voided.has(r.id)).map(r => r.no));
   const n = nos.size, key = 'ph_' + sesKey() + '|' + L + '|' + n;
   if (!n || n % 3 || load(key, 0)) return;
   save(key, 1); phLane = L; phN = n;
