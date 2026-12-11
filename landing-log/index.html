@@ -490,7 +490,7 @@ function undo() {
   if (!last) return toast('取り消す記録がありません');
   if (!confirm(`取り消しますか？\n${desc(last)}`)) return;
   add({ type: 'void', target: last.id });
-  if (last.type === 'run') { nextNo = last.no; save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; lane = last.lane; paintLane();
+  if (last.type === 'run') { nextNo = last.no; save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); if (last.yu == 1) { yu = true; $('yuBtn').classList.add('on'); } lane = last.lane; paintLane();
     if (last.air === 2) { const p1 = cur().filter(r => r.type === 'run' && r.no === last.no && r.air === 1 && !voided.has(r.id)).pop(); doneAir[1] = 1; pick1(p1 ? p1.out : ''); } else { doneAir = {}; pick1(''); } }
   toast('取り消しました');
 }
