@@ -36,7 +36,9 @@ button{font-family:inherit;cursor:pointer}
 .lanesel button{min-height:72px;border-radius:12px;border:3px solid var(--line);background:#0b1220;color:var(--tx);font-size:24px;font-weight:900}
 .lanesel button.on{border-color:var(--acc);background:var(--acc);color:#000}
 .out3 button{min-height:80px;border:0;border-radius:12px;font-size:19px;font-weight:800;color:#fff}
-.done{outline:3px solid #fff;opacity:.55}
+.out3 button.dim{opacity:.3}
+.out3 button.picked{outline:5px solid #fff;outline-offset:-5px;box-shadow:0 0 0 3px #38bdf8}
+.out3 button{position:relative}.out3 button.picked::after{content:'✓';position:absolute;top:4px;right:8px;font-size:18px}
 .toggle{display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px;border-radius:12px;border:2px solid var(--yu);color:var(--yu);font-weight:800;background:none;width:100%;font-size:18px}
 .toggle.on{background:var(--yu);color:#000}
 input,select,textarea{font:inherit;font-size:18px;background:#0b1220;color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
@@ -88,7 +90,7 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
   </div>
   <div class="card" id="air1">
     <h2>1エア 着地</h2>
-    <div class="out3"><button class="b-ok" onclick="rec(1,'ok')">問題なし</button><button class="b-mid" onclick="rec(1,'sink')">詰まった</button><button class="b-bad" onclick="rec(1,'bury')">埋まった</button></div>
+    <div class="out3"><button class="b-ok" data-o="ok" onclick="rec(1,'ok')">問題なし</button><button class="b-mid" data-o="sink" onclick="rec(1,'sink')">詰まった</button><button class="b-bad" data-o="bury" onclick="rec(1,'bury')">埋まった</button></div>
   </div>
   <div class="card" id="air2">
     <h2>2エア 着地 <span class="mut">（押すと次の選手へ）</span></h2>
@@ -473,11 +475,12 @@ function rec(air, out) {
   if (!lane) { toast('先にレーン（1〜3番）を選んでください'); return; }
   add({ type: 'run', no: nextNo, lane, air, out, yu: yu ? 1 : 0 });
   toast(`${nextNo}人目 ${air}エア ${OUT[out][0]}（${lane}番）${yu ? ' ★行真' : ''}`);
-  if (air === 1) { doneAir[1] = 1; $('air1').classList.add('done'); }
+  if (air === 1) { doneAir[1] = 1; pick1(out); }
   else nextSkier();
 }
+function pick1(o) { document.querySelectorAll('#air1 button').forEach(b => { b.classList.toggle('picked', !!o && b.dataset.o === o); b.classList.toggle('dim', !!o && b.dataset.o !== o); }); }
 function dnf() { add({ type: 'run', no: nextNo, lane, air: 0, out: 'dnf', yu: yu ? 1 : 0 }); toast(`${nextNo}人目 棄権・転倒`); nextSkier(); }
-function nextSkier() { lane = ''; paintLane(); doneAir = {}; $('air1').classList.remove('done'); bump(1); window.scrollTo(0, 0); }
+function nextSkier() { lane = ''; paintLane(); doneAir = {}; pick1(''); bump(1); window.scrollTo(0, 0); }
 function bump(d) { nextNo = Math.max(1, nextNo + d); save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); }
 function toggleYu() { yu = !yu; $('yuBtn').classList.toggle('on', yu); }
 function groom(air) { if (!confirm(`${air}エア着地の整備（スリップ）を記録しますか？`)) return; add({ type: 'groom', air, no: nextNo }); toast(`🧹 ${air}エア着地 整備を記録`); }
@@ -488,7 +491,7 @@ function undo() {
   if (!confirm(`取り消しますか？\n${desc(last)}`)) return;
   add({ type: 'void', target: last.id });
   if (last.type === 'run') { nextNo = last.no; save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; lane = last.lane; paintLane();
-    if (last.air === 2) { doneAir[1] = 1; $('air1').classList.add('done'); } else { doneAir = {}; $('air1').classList.remove('done'); } }
+    if (last.air === 2) { const p1 = cur().filter(r => r.type === 'run' && r.no === last.no && r.air === 1 && !voided.has(r.id)).pop(); doneAir[1] = 1; pick1(p1 ? p1.out : ''); } else { doneAir = {}; pick1(''); } }
   toast('取り消しました');
 }
 function saveMeas() {
