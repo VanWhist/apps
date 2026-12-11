@@ -107,6 +107,7 @@ body.test header{background:#3b2f05}
     <div id="who1" style="text-align:center;font-size:22px;font-weight:900;margin-top:6px"></div>
     <div id="upc" class="mut" style="text-align:center;margin-top:4px"></div>
     <button id="resumeBtn" class="big" style="display:none;margin-top:8px;min-height:56px;background:#0ea5e9;color:#000" onclick="resume()"></button>
+    <button id="skipBtn" class="big b-gray" style="display:none;margin-top:8px;min-height:44px;font-size:15px" onclick="openSkips()"></button>
     <div class="row" style="margin-top:8px"><button class="big b-gray" style="min-height:48px;font-size:16px" onclick="openSL()">📋 スタートリスト（<span id="slRound"></span>）</button></div>
     <div style="margin-top:8px"><button class="toggle" id="yuBtn" onclick="toggleYu()">★ この選手は行真</button></div>
   </div>
@@ -223,6 +224,12 @@ body.test header{background:#3b2f05}
   <div style="margin-top:14px;text-align:center"><a id="modeLink" style="color:var(--mut);font-size:14px"></a></div>
 </dialog>
 
+<dialog id="skDlg">
+  <h3 style="margin-top:0">見てない記録（あとで入力）</h3>
+  <p class="mut" style="margin-top:0">ビデオで確認して、選手を押すと入力画面に移ります。1エア・2エアを押すとこの一覧に戻ります。</p>
+  <div id="skList" style="display:grid;gap:6px;max-height:55vh;overflow:auto"></div>
+  <div class="row" style="margin-top:12px"><button class="big b-gray" onclick="$('skDlg').close()">閉じる</button></div>
+</dialog>
 <dialog id="bigDlg" onclick="this.close()" style="padding:6px;width:98%;max-width:900px"><img id="bigImg"><div id="bigCap" style="text-align:center;font-weight:800;padding:6px"></div></dialog>
 <dialog id="phDlg" style="background:#f59e0b;color:#000">
   <div id="ph1">
@@ -713,7 +720,7 @@ function paintResume() {
   if (n === nextNo) { b.style.display = 'none'; return; }
   b.style.display = ''; b.textContent = `↩ 記録の続き（${n}番目${SL[n] ? ' ' + SL[n].name.split(' ')[0] : ''}）に戻る`;
 }
-function resume() {
+function resume() { editMode = false;
   nextNo = resumeNo(); save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); syncAir();
 }
 function syncAir() {  // 表示中の選手の記録済みのエアを見せる
@@ -724,7 +731,7 @@ function syncAir() {  // 表示中の選手の記録済みのエアを見せる
 function setAir(air, rec) { // 同じエアを押し直したら前の記録を取り消して入れ替え
   if (doneAir[air] && doneAir[air].id) add({ type: 'void', target: doneAir[air].id });
   const r = add(rec); doneAir[air] = { id: r.id, out: rec.type === 'skip' ? 'skip' : rec.out }; pickAir(air, doneAir[air].out);
-  if (doneAir[1] && doneAir[2]) { setTimeout(nextSkier, 350); }
+  if (doneAir[1] && doneAir[2] && !(editMode && (doneAir[1].out === 'skip' || doneAir[2].out === 'skip'))) { setTimeout(nextSkier, 350); }
   else toast(toastTxt + `　→ 次は${air === 1 ? '2' : '1'}エア`);
 }
 let toastTxt = '';
@@ -778,7 +785,22 @@ async function photoShare() {
     const a = document.createElement('a'); a.href = URL.createObjectURL(phFile); a.download = phFile.name; a.click(); toast('この端末では共有できないので保存しました');
   }
 }
-function nextSkier() { checkPhoto(lane); lane = ''; paintLane(); doneAir = {}; pickAir(1, ''); pickAir(2, ''); bump(1); window.scrollTo(0, 0); }
+let editMode = false;
+function skips() {
+  const C = cur().filter(r => !voided.has(r.id)); const m = {};
+  C.filter(r => r.type === 'skip').forEach(r => { (m[r.no] = m[r.no] || new Set()).add(r.air); });
+  return Object.keys(m).map(Number).sort((a, b) => a - b).map(no => ({ no, airs: [...m[no]].sort() }));
+}
+function paintSkips() { const n = skips().length, b = $('skipBtn'); b.style.display = n ? '' : 'none'; b.textContent = `👀 見てない記録 ${n}人（あとで入力）`; }
+function openSkips() {
+  const L = skips();
+  $('skList').innerHTML = L.map(x => `<button class="big b-gray" style="min-height:48px;font-size:16px;text-align:left;padding:0 12px" onclick="jumpTo(${x.no})">${x.no}番目 ${SL[x.no] ? SL[x.no].name : ''}　<span class="mut">${x.airs.map(a => a + 'エア').join('・')} 見てない</span></button>`).join('') || '<span class="mut">ありません</span>';
+  $('skDlg').showModal();
+}
+function jumpTo(no) { editMode = true; $('skDlg').close(); nextNo = no; save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); syncAir(); window.scrollTo(0, 0); toast(`${no}番目を入力中（押し直すと入れ替わります）`); }
+function nextSkier() {
+  if (editMode) { editMode = false; toast('入力しました'); paintSkips(); if (skips().length) setTimeout(openSkips, 400); else resume(); return; }
+  checkPhoto(lane); lane = ''; paintLane(); doneAir = {}; pickAir(1, ''); pickAir(2, ''); bump(1); window.scrollTo(0, 0); }
 function bump(d) { nextNo = Math.max(1, nextNo + d); save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); }
 function toggleYu() { yu = !yu; $('yuBtn').classList.toggle('on', yu); }
 function groom(air) { if (!confirm(`${air}エア着地の整備（スリップ）を記録しますか？`)) return; add({ type: 'groom', air, no: nextNo }); toast(`🧹 ${air}エア着地 整備を記録`); }
@@ -860,7 +882,7 @@ function render() {
   $('sYu').innerHTML = yr.length ? yr.map(r => r.out === 'dnf' ? '棄権・転倒' : `${r.air}エア ${OUT[r.out][0]}`).join('<br>') : 'まだ';
   const last = runs.length ? Math.max(...runs.map(r => r.no)) : 0, y = yuNo();
   $('sNext').innerHTML = [1, 2, 3].map(i => SL[last + i] ? `${last + i}. ${SL[last + i].name}` : '').filter(Boolean).join('<br>') + (y && last < y ? `<div style="color:var(--yu);margin-top:4px">★行真まであと ${y - last} 人（${y}番目）</div>` : '');
-  paintResume();
+  paintResume(); paintSkips();
   const b1 = airBlock(1, C, A), b2 = airBlock(2, C, A);
   $('st1').innerHTML = b1.html; $('st2').innerHTML = b2.html;
   const al = [b1.b5 >= 2 ? `1エアで直近5人中${b1.b5}人埋まり` : '', b2.b5 >= 2 ? `2エアで直近5人中${b2.b5}人埋まり` : ''].filter(Boolean);
