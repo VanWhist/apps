@@ -23,7 +23,7 @@ main{padding:10px}
 .card{background:var(--card);border-radius:12px;padding:12px;margin-bottom:10px}
 h2{font-size:15px;color:var(--mut);margin:0 0 8px;font-weight:600}
 button{font-family:inherit;cursor:pointer}
-.big{width:100%;min-height:64px;border:0;border-radius:12px;font-size:20px;font-weight:800;color:#fff}
+.big{width:100%;min-height:64px;border:0;border-radius:12px;font-size:19px;font-weight:800;color:#fff}
 .row{display:flex;gap:8px}.row>*{flex:1}
 .num{display:flex;align-items:center;gap:8px}
 .num button{width:72px;height:72px;font-size:34px;border-radius:12px;border:0;background:#475569;color:#fff;font-weight:800}
@@ -178,7 +178,10 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
   <h3 style="margin-top:0">スタートリスト</h3>
   <label>ラウンド（選ぶとそのラウンドに切り替わります）</label>
   <div class="chips" data-k="slround"><button>公式練習</button><button>予選1</button><button>予選2</button><button>決勝1</button><button>決勝2</button><button>デュアル</button></div>
-  <label>FISのスタートリストPDFから選手の行をコピーして貼る（1行＝「順番 ビブ （FISコード） 名前 国 …」）</label>
+  <input type="file" id="slFile" accept="application/pdf,.pdf" style="display:none">
+  <button class="big b-groom" style="min-height:60px;margin-top:10px" onclick="$('slFile').click()">📄 スタートリストのPDFを選ぶ</button>
+  <p class="mut" id="slPdfMsg" style="margin:6px 0 0"></p>
+  <label>読み取った内容（手で直すこともできます。1行＝「順番 ビブ 名前 国」）</label>
   <textarea id="slText" rows="9" style="font-size:14px"></textarea>
   <p class="mut" id="slInfo"></p>
   <div class="row" style="margin-top:10px"><button class="big b-gray" style="min-height:52px" onclick="$('slDlg').close()">閉じる</button><button class="big b-groom" style="min-height:52px" onclick="saveSL()">保存して全員に共有</button></div>
@@ -300,7 +303,7 @@ function slText(k = slKey()) {
   const sr = all().filter(x => x.type === 'sl' && x.date === d && x.round === r && x.gender === g && !voided.has(x.id)).pop();
   return sr ? sr.note : (load('sl_' + k, null) ?? BUILTIN_SL[k] ?? '');
 }
-function openSL() { setChip('slround', ses.round); $('slText').value = slText(); slInfo(); $('slDlg').showModal(); }
+function openSL() { $('slPdfMsg').textContent = ''; setChip('slround', ses.round); $('slText').value = slText(); slInfo(); $('slDlg').showModal(); }
 function slInfo() { const o = parseSL($('slText').value), n = Object.keys(o).length, y = Object.keys(o).find(k => isYuName(o[k])); $('slInfo').textContent = n ? `${n}人を読み取り${y ? `・行真は${y}番目` : '・行真が見つかりません'}` : '読み取れた選手：0人'; }
 document.addEventListener('input', e => { if (e.target.id === 'slText') slInfo(); });
 document.querySelector('.chips[data-k=slround]').addEventListener('click', e => {
@@ -325,6 +328,68 @@ function paintSL() {
   $('upc').innerHTML = y && nextNo < y ? `★行真（${y}番目）まで あと <b style="color:var(--yu);font-size:20px">${y - nextNo}</b> 人` : '';
   yu = isYuName(e); $('yuBtn').classList.toggle('on', yu);
 }
+
+
+// ---- PDF読み込み ----
+let pdfjs = null;
+async function loadPdfjs() {
+  if (pdfjs) return pdfjs;
+  pdfjs = await import('./vendor/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', location.href).href;
+  return pdfjs;
+}
+async function pdfLines(buf) {
+  const lib = await loadPdfjs();
+  const doc = await lib.getDocument({ data: buf }).promise;
+  const out = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const tc = await (await doc.getPage(i)).getTextContent();
+    const rows = [];
+    tc.items.forEach(it => {
+      if (!it.str || !it.str.trim()) return;
+      const y = it.transform[5], x = it.transform[4];
+      let r = rows.find(r => Math.abs(r.y - y) < 2.5);
+      if (!r) { r = { y, items: [] }; rows.push(r); }
+      r.items.push({ x, s: it.str.trim() });
+    });
+    rows.sort((a, b) => b.y - a.y).forEach(r => out.push(r.items.sort((a, b) => a.x - b.x).map(o => o.s).join(' ')));
+  }
+  return out;
+}
+function detectRound(text) {
+  const t = text.replace(/\s+/g, ' ');
+  let round = '', gender = '';
+  if (/Final\s*2|2nd\s*Final/i.test(t)) round = '決勝2';
+  else if (/Final\s*1|1st\s*Final/i.test(t)) round = '決勝1';
+  else if (/Qualification\s*2|2nd\s*Qualification/i.test(t)) round = '予選2';
+  else if (/Qualification/i.test(t)) round = '予選1';
+  else if (/Dual/i.test(t)) round = 'デュアル';
+  else if (/Official\s*Training/i.test(t)) round = '公式練習';
+  if (/Women|Ladies/i.test(t)) gender = '女子'; else if (/\bMen'?s?\b/i.test(t)) gender = '男子';
+  return { round, gender };
+}
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'slFile' || !e.target.files[0]) return;
+  const f = e.target.files[0]; e.target.value = '';
+  $('slPdfMsg').textContent = '読み込み中…';
+  try {
+    const lines = await pdfLines(await f.arrayBuffer());
+    const sl = parseSL(lines.join('\n'));
+    const keys = Object.keys(sl).map(Number).sort((a, b) => a - b);
+    if (!keys.length) { $('slPdfMsg').textContent = '選手の行が見つかりませんでした。スタートリストのPDFか確認してください。'; return; }
+    const head = lines.slice(0, 15).join(' ');
+    const d = detectRound(head);
+    let note = `${keys.length}人を読み取りました（${f.name}）`;
+    if (d.gender && d.gender !== ses.gender) { ses.gender = d.gender; }
+    if (d.round && d.round !== ses.round) { ses.round = d.round; }
+    if (d.round || d.gender) {
+      save('ses', ses); nextNo = load('next_' + sesKey(), 1); paintHead(); setChip('slround', ses.round);
+      note += `。PDFの表記から「${ses.round}・${ses.gender}」に切り替えました。違っていれば上のボタンで直してください`;
+    }
+    $('slText').value = keys.map(k => `${k} ${sl[k].bib} ${sl[k].name} ${sl[k].nat}`).join('\n');
+    slInfo(); $('slPdfMsg').textContent = note + '。よければ「保存して全員に共有」を押してください。';
+  } catch (err) { $('slPdfMsg').textContent = 'PDFを読めませんでした：' + err.message; }
+});
 
 // ---- records ----
 function add(r) {
