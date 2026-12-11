@@ -88,12 +88,12 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
   </div>
   <div class="card" id="air1">
     <h2>1エア 着地</h2>
-    <div class="out3"><button class="b-ok" onclick="rec(1,'ok')">問題なし</button><button class="b-mid" onclick="rec(1,'sink')">沈んだ</button><button class="b-bad" onclick="rec(1,'bury')">埋まった</button></div>
+    <div class="out3"><button class="b-ok" onclick="rec(1,'ok')">問題なし</button><button class="b-mid" onclick="rec(1,'sink')">詰まった</button><button class="b-bad" onclick="rec(1,'bury')">埋まった</button></div>
   </div>
   <div class="card" id="air2">
     <h2>2エア 着地 <span class="mut">（押すと次の選手へ）</span></h2>
-    <div class="out3"><button class="b-ok" onclick="rec(2,'ok')">問題なし</button><button class="b-mid" onclick="rec(2,'sink')">沈んだ</button><button class="b-bad" onclick="rec(2,'bury')">埋まった</button></div>
-    <p class="mut" style="margin:8px 0 0">沈んだ＝減速した／埋まった＝大きく減速・転倒。</p>
+    <div class="out3"><button class="b-ok" onclick="rec(2,'ok')">問題なし</button><button class="b-mid" onclick="rec(2,'sink')">詰まった</button><button class="b-bad" onclick="rec(2,'bury')">埋まった</button></div>
+    <p class="mut" style="margin:8px 0 0">詰まった＝減速した／埋まった＝大きく減速・転倒。</p>
     <div class="row" style="margin-top:10px">
       <button class="big b-gray" style="min-height:52px;font-size:16px" onclick="dnf()">途中棄権・転倒（次へ）</button>
     </div>
@@ -366,7 +366,10 @@ function detectRound(text) {
   else if (/Dual/i.test(t)) round = 'デュアル';
   else if (/Official\s*Training/i.test(t)) round = '公式練習';
   if (/Women|Ladies/i.test(t)) gender = '女子'; else if (/\bMen'?s?\b/i.test(t)) gender = '男子';
-  return { round, gender };
+  const M = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+  const dm = t.match(/\b(\d{1,2})\s+(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\s+(\d{4})\b/i);
+  const date = dm ? `${dm[3]}-${String(M[dm[2].toUpperCase().slice(0, 3)]).padStart(2, '0')}-${dm[1].padStart(2, '0')}` : '';
+  return { round, gender, date };
 }
 document.addEventListener('change', async e => {
   if (e.target.id !== 'slFile' || !e.target.files[0]) return;
@@ -382,9 +385,10 @@ document.addEventListener('change', async e => {
     let note = `${keys.length}人を読み取りました（${f.name}）`;
     if (d.gender && d.gender !== ses.gender) { ses.gender = d.gender; }
     if (d.round && d.round !== ses.round) { ses.round = d.round; }
-    if (d.round || d.gender) {
+    if (d.date) ses.date = d.date;
+    if (d.round || d.gender || d.date) {
       save('ses', ses); nextNo = load('next_' + sesKey(), 1); paintHead(); setChip('slround', ses.round);
-      note += `。PDFの表記から「${ses.round}・${ses.gender}」に切り替えました。違っていれば上のボタンで直してください`;
+      note += `。PDFの表記から「${ses.round}・${ses.gender}」${d.date ? '（' + ses.date.slice(5).replace('-', '/') + '）' : ''}に切り替えました。違っていれば上のボタンで直してください`;
     }
     $('slText').value = keys.map(k => `${k} ${sl[k].bib} ${sl[k].name} ${sl[k].nat}`).join('\n');
     slInfo(); $('slPdfMsg').textContent = note + '。よければ「保存して全員に共有」を押してください。';
@@ -396,7 +400,7 @@ function add(r) {
   r = Object.assign({ id: uid(), ts: Date.now(), date: ses.date, venue: ses.venue, round: ses.round, gender: ses.gender, who: ses.who }, r);
   mine.push(r); queue.push(r); save('mine', mine.slice(-3000)); save('queue', queue); flush(); render(); return r;
 }
-const OUT = { ok: ['問題なし', 'b-ok'], sink: ['沈んだ', 'b-mid'], bury: ['埋まった', 'b-bad'], dnf: ['棄権・転倒', 'b-gray'] };
+const OUT = { ok: ['問題なし', 'b-ok'], sink: ['詰まった', 'b-mid'], bury: ['埋まった', 'b-bad'], dnf: ['棄権・転倒', 'b-gray'] };
 let lane = '';
 document.querySelectorAll('#laneSel button').forEach(b => b.onclick = () => { lane = b.dataset.l; paintLane(); });
 function paintLane() { document.querySelectorAll('#laneSel button').forEach(b => b.classList.toggle('on', b.dataset.l === lane)); }
@@ -461,7 +465,7 @@ function airBlock(air, C, A) {
   const heat = ['1', '2', '3'].map(k => {
     const m = after.filter(r => r.lane === k && r.out === 'sink').length, b = after.filter(r => r.lane === k && r.out === 'bury').length, n = after.filter(r => r.lane === k).length;
     const bg = b ? 'var(--bad)' : m ? 'var(--mid)' : '#0b1220';
-    return `<div style="background:${bg}">${k}番<br><span style="font-size:24px">${m + b}/${n}</span><br><span style="font-size:12px">沈${m}・埋${b}</span></div>`;
+    return `<div style="background:${bg}">${k}番<br><span style="font-size:24px">${m + b}/${n}</span><br><span style="font-size:12px">詰${m}・埋${b}</span></div>`;
   }).join('');
   const meas = A.filter(r => r.type === 'meas' && r.air === air && !voided.has(r.id) && r.date === ses.date && r.venue === ses.venue).pop();
   const v = k => meas && meas.depth[k] != null ? meas.depth[k] : '–';
@@ -470,11 +474,11 @@ function airBlock(air, C, A) {
   return { b5, html: `<h2 style="font-size:18px;color:var(--tx)">${air}エア 着地</h2>
     <div class="stat" style="grid-template-columns:repeat(3,1fr)">
       <div class="s"><div class="k">整備から</div><div class="n">${after.length}</div><div class="k">${g ? '整備 ' + hm(g.ts) : '整備記録なし'}</div></div>
-      <div class="s"><div class="k">直近5人 沈</div><div class="n" style="color:var(--mid)">${runs.length ? m5 : '–'}</div></div>
+      <div class="s"><div class="k">直近5人 詰</div><div class="n" style="color:var(--mid)">${runs.length ? m5 : '–'}</div></div>
       <div class="s"><div class="k">直近5人 埋</div><div class="n" style="color:var(--bad)">${runs.length ? b5 : '–'}</div></div>
     </div>
-    <h2 style="margin-top:10px">整備後 レーン別（沈＋埋／滑った人数）</h2><div class="heat">${heat}</div>
-    <p class="mut" style="margin:6px 0">${first ? `整備後、最初に沈んだ/埋まったのは <b>${first.no}人目</b>` : '整備後、沈んだ/埋まったはまだなし'}</p>
+    <h2 style="margin-top:10px">整備後 レーン別（詰＋埋／滑った人数）</h2><div class="heat">${heat}</div>
+    <p class="mut" style="margin:6px 0">${first ? `整備後、最初に詰まった/埋まったのは <b>${first.no}人目</b>` : '整備後、詰まった/埋まったはまだなし'}</p>
     <h2 style="margin-top:10px">深さ（cm）<span class="mut">${meas ? ` ${hm(meas.ts)} ${meas.when || ''} ${meas.tool || ''} ${meas.snow || ''} ${meas.temp ? meas.temp + '℃' : ''}` : ' 未測定'}</span></h2>
     <div class="grid9">${dg}</div>` };
 }
