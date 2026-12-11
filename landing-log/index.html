@@ -139,6 +139,7 @@ body.test header{background:#3b2f05}
     <button class="big b-gray" style="min-height:52px;font-size:16px" onclick="memo()">✎ メモ</button><button class="big b-gray" style="min-height:52px;font-size:16px" onclick="photoAny()">📷 写真</button></div>
   </div>
   <div class="card"><h2>この端末の直近の記録</h2><div class="log" id="myLog"></div></div>
+  <button class="big" style="background:#7f1d1d;min-height:48px;font-size:16px;margin-top:24px" onclick="askReset('run')">🗑 滑走の記録をリセット</button>
 </section>
 
 <!-- 測定 -->
@@ -162,6 +163,7 @@ body.test header{background:#3b2f05}
     <label>メモ（任意）</label><input id="m_note" placeholder="例：昨夜10cm降雪、日陰">
   </div>
   <button class="big b-groom" onclick="saveMeas()">深さを保存</button>
+  <button class="big" style="background:#7f1d1d;min-height:48px;font-size:16px;margin-top:24px" onclick="askReset('meas')">🗑 深さ測定をリセット</button>
 </section>
 
 <!-- 状況 -->
@@ -222,7 +224,7 @@ body.test header{background:#3b2f05}
   <label>あなたの名前（誰が押したか残すため）</label><input id="f_who" placeholder="城 / 舜哉 / 谷口 …">
   <div class="row" style="margin-top:14px"><button class="big b-groom" onclick="saveSes()">OK</button></div>
   <div style="margin-top:14px;text-align:center"><a id="modeLink" style="color:var(--mut);font-size:14px"></a></div>
-  <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:12px"><button class="big" style="background:#7f1d1d;min-height:48px;font-size:16px" onclick="askReset()">🗑 記録をリセット</button></div>
+
 </dialog>
 
 <dialog id="rsDlg" style="background:#450a0a">
@@ -383,16 +385,19 @@ function quickRound(r) {
   if (r === ses.round) return;
   ses.round = r; save('ses', ses); SL = parseSL(slText()); nextNo = load('next_' + sesKey(), 1); paintHead(); paintSL(); render(); toast(r + 'に切り替え');
 }
-function askReset() {
-  const v = dispV(ses.venue);
-  $('rsMsg').innerHTML = `${TEST ? '【テスト用】' : ''}<b>${v}</b> のこれまでの記録（滑走・深さ・整備・写真）が、全員の画面から消えます。<br>スタートリストは残ります。<br><span class="mut">シートには残るので、間違えたときは戻せます。</span>`;
+let rsKind = 'run';
+function askReset(k) {
+  rsKind = k; const v = dispV(ses.venue);
+  $('rsMsg').innerHTML = `${TEST ? '【テスト用】' : ''}<b>${v}</b> の<b>${k === 'run' ? '滑走の記録（1エア・2エア・見てない・整備・写真・メモ）' : '深さ測定'}</b>が、全員の画面から消えます。<br>${k === 'run' ? '深さ測定' : '滑走の記録'}とスタートリストは残ります。<br><span class="mut">シートには残るので、間違えたときは戻せます。</span>`;
   $('rsDlg').showModal();
 }
 function doReset() {
-  add({ type: 'reset', note: 'リセット' });
+  add({ type: 'reset', target: rsKind, note: rsKind === 'run' ? '滑走リセット' : '深さリセット' });
+  $('rsDlg').close();
+  if (rsKind === 'meas') { marks = { 1: [], 2: [] }; drawLand(); render(); toast('深さ測定をリセットしました'); return; }
   Object.keys(localStorage).filter(k => k.startsWith(LS('next_')) || k.startsWith(LS('ph_'))).forEach(k => localStorage.removeItem(k));
   nextNo = 1; editMode = false; lane = ''; doneAir = {}; pickAir(1, ''); pickAir(2, ''); paintLane();
-  $('rsDlg').close(); $('sesDlg').close(); paintHead(); paintSL(); buildLanes(); drawLand(); render(); toast('リセットしました');
+  $('rsDlg').close(); $('sesDlg').close(); paintHead(); paintSL(); buildLanes(); drawLand(); render(); toast('滑走の記録をリセットしました');
 }
 function saveSes() {
   ses = { date: $('f_date').value || today(), venue: (TEST ? TP : '') + ($('f_venue').value.trim() || 'Ruka'), round: chip('round') || ses.round, gender: chip('gender') || ses.gender, lanes: +(chip('lanes') || ses.lanes || 3), who: $('f_who').value.trim() };
@@ -847,9 +852,11 @@ function saveMeas() {
 
 // ---- view ----
 // リセット：type 'reset' の記録より前の、同じ会場の記録を隠す（シートには残るので戻せる。スタートリストは残す）
+// 滑走(run)リセット＝滑走・見てない・整備・写真・メモ／深さ(meas)リセット＝深さ測定
+const scopeOf = r => r.type === 'meas' ? 'meas' : (r.type === 'sl' || r.type === 'reset') ? '' : 'run';
 function applyReset(rows) {
-  const rs = {}; rows.forEach(r => { if (r.type === 'reset' && !(rs[r.venue] > r.ts)) rs[r.venue] = r.ts; });
-  return rows.filter(r => r.type === 'reset' || r.type === 'sl' || !(rs[r.venue] && r.ts <= rs[r.venue]));
+  const rs = {}; rows.forEach(r => { if (r.type !== 'reset') return; const k = r.venue + '|' + (r.target || 'run'); if (!(rs[k] > r.ts)) rs[k] = r.ts; });
+  return rows.filter(r => { const sc = scopeOf(r); if (!sc) return true; const t = rs[r.venue + '|' + sc]; return !(t && r.ts <= t); });
 }
 const all = () => { const m = new Map(); remote.concat(mine).filter(modeOK).forEach(r => m.set(r.id, r)); return applyReset([...m.values()]).sort((a, b) => a.ts - b.ts) };
 let voided = new Set();
@@ -896,7 +903,7 @@ function airBlock(air, C, A) {
 }
 function render() {
   const A = all();
-  const rz = A.filter(r => r.type === 'reset' && r.venue === ses.venue).pop();
+  const rz = A.filter(r => r.type === 'reset' && r.venue === ses.venue && (r.target || 'run') === 'run').pop();
   if (rz && rz.ts > load('seenReset_' + ses.venue, 0)) { // 他の人がリセットしたら、この端末の続き番号もリセット
     save('seenReset_' + ses.venue, rz.ts);
     Object.keys(localStorage).filter(k => k.startsWith(LS('next_')) || k.startsWith(LS('ph_'))).forEach(k => localStorage.removeItem(k));
