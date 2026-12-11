@@ -314,7 +314,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 // ---- session ----
 function paintHead() {
   $('hVenue').textContent = dispV(ses.venue);
-  $('qRound').innerHTML = ['予選1', '決勝1', '予選2', '決勝2', 'デュアル'].map(r => `<button class="${r === ses.round ? 'on' : ''}" onclick="quickRound('${r}')">${r}</button>`).join(''); $('hDate').textContent = ses.date.slice(5).replace('-', '/');
+  $('qRound').innerHTML = ['予選1', '予選2', '決勝1', '決勝2', 'デュアル'].map(r => `<button class="${r === ses.round ? 'on' : ''}" onclick="quickRound('${r}')">${r}</button>`).join(''); $('hDate').textContent = ses.date.slice(5).replace('-', '/');
   $('hRound').textContent = ses.round; $('hGender').textContent = ses.gender + ' ' + NL() + 'レーン'; $('hWho').textContent = ses.who ? '(' + ses.who + ')' : '';
   $('nextNo').textContent = nextNo;
 }
