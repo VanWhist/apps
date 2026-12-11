@@ -39,6 +39,8 @@ button{font-family:inherit;cursor:pointer}
 .lanesel button.on{border-color:var(--acc);background:var(--acc);color:#000}
 .out3 button{min-height:80px;border:0;border-radius:12px;font-size:19px;font-weight:800;color:#fff}
 .out3 button.dim{opacity:.3}
+.skipb{width:100%;margin-top:8px;min-height:44px;border-radius:12px;border:2px dashed #64748b;background:none;color:#cbd5e1;font:inherit;font-size:16px;font-weight:700}
+.skipb.picked{background:#64748b;color:#fff;border-style:solid}.skipb.dim{opacity:.4}
 .out3 button.picked{outline:5px solid #fff;outline-offset:-5px;box-shadow:0 0 0 3px #38bdf8}
 .out3 button{position:relative}.out3 button.picked::after{content:'✓';position:absolute;top:4px;right:8px;font-size:18px}
 .depg button.cur,.snowg button.cur{outline:4px solid #fff;outline-offset:-4px}
@@ -115,10 +117,12 @@ body.test header{background:#3b2f05}
   <div class="card" id="air1">
     <h2>1エア 着地</h2>
     <div class="out3"><button class="b-ok" data-o="ok" onclick="rec(1,'ok')">問題なし</button><button class="b-mid" data-o="sink" onclick="rec(1,'sink')">詰まった</button><button class="b-bad" data-o="bury" onclick="rec(1,'bury')">埋まった</button></div>
+    <button class="skipb" data-o="skip" onclick="skipAir(1)">見てない（スキップ）</button>
   </div>
   <div class="card" id="air2">
-    <h2>2エア 着地 <span class="mut">（押すと次の選手へ）</span></h2>
-    <div class="out3"><button class="b-ok" onclick="rec(2,'ok')">問題なし</button><button class="b-mid" onclick="rec(2,'sink')">詰まった</button><button class="b-bad" onclick="rec(2,'bury')">埋まった</button></div>
+    <h2>2エア 着地 <span class="mut">（1エア・2エア両方そろうと次の選手へ）</span></h2>
+    <div class="out3"><button class="b-ok" data-o="ok" onclick="rec(2,'ok')">問題なし</button><button class="b-mid" data-o="sink" onclick="rec(2,'sink')">詰まった</button><button class="b-bad" data-o="bury" onclick="rec(2,'bury')">埋まった</button></div>
+    <button class="skipb" data-o="skip" onclick="skipAir(2)">見てない（スキップ）</button>
     <p class="mut" style="margin:8px 0 0">詰まった＝減速した／埋まった＝大きく減速・転倒。</p>
     <div class="row" style="margin-top:10px">
       <button class="big b-gray" style="min-height:52px;font-size:16px" onclick="dnf()">途中棄権・転倒（次へ）</button>
@@ -701,7 +705,8 @@ function resumeNo() {
   const runs = cur().filter(r => r.type === 'run' && !voided.has(r.id));
   if (!runs.length) return 1;
   const mx = Math.max(...runs.map(r => r.no));
-  return runs.some(r => r.no === mx && (r.air === 2 || r.out === 'dnf')) ? mx + 1 : mx;
+  const fin = n => cur().filter(r => r.no === n && !voided.has(r.id) && (r.type === 'run' || r.type === 'skip'));
+  const f = fin(mx); return (f.some(r => r.out === 'dnf') || (f.some(r => r.air === 1) && f.some(r => r.air === 2))) ? mx + 1 : mx;
 }
 function paintResume() {
   const n = resumeNo(), b = $('resumeBtn');
@@ -711,21 +716,31 @@ function paintResume() {
 function resume() {
   nextNo = resumeNo(); save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); syncAir();
 }
-function syncAir() {  // 表示中の選手に1エアだけ記録済みなら、その状態を見せる
-  const a1 = cur().filter(r => r.type === 'run' && r.no === nextNo && r.air === 1 && !voided.has(r.id)).pop();
-  const a2 = cur().some(r => r.type === 'run' && r.no === nextNo && (r.air === 2 || r.out === 'dnf') && !voided.has(r.id));
-  if (a1 && !a2) { lane = a1.lane; doneAir = { 1: 1 }; pick1(a1.out); } else { lane = ''; doneAir = {}; pick1(''); }
-  paintLane();
+function syncAir() {  // 表示中の選手の記録済みのエアを見せる
+  doneAir = {}; let ln = '';
+  [1, 2].forEach(a => { const r = cur().filter(x => (x.type === 'run' || x.type === 'skip') && x.no === nextNo && x.air === a && !voided.has(x.id)).pop(); if (r) { doneAir[a] = { id: r.id, out: r.type === 'skip' ? 'skip' : r.out }; if (r.lane) ln = r.lane; } });
+  lane = ln; pickAir(1, doneAir[1] && doneAir[1].out); pickAir(2, doneAir[2] && doneAir[2].out); paintLane();
 }
+function setAir(air, rec) { // 同じエアを押し直したら前の記録を取り消して入れ替え
+  if (doneAir[air] && doneAir[air].id) add({ type: 'void', target: doneAir[air].id });
+  const r = add(rec); doneAir[air] = { id: r.id, out: rec.type === 'skip' ? 'skip' : rec.out }; pickAir(air, doneAir[air].out);
+  if (doneAir[1] && doneAir[2]) { setTimeout(nextSkier, 350); }
+  else toast(toastTxt + `　→ 次は${air === 1 ? '2' : '1'}エア`);
+}
+let toastTxt = '';
 function rec(air, out) {
   if (tooFast()) return;
-  if (!lane) { toast('先にレーン（1〜3番）を選んでください'); return; }
-  add({ type: 'run', no: nextNo, lane, air, out, yu: yu ? 1 : 0 });
-  toast(`${nextNo}人目 ${air}エア ${OUT[out][0]}（${lane}番）${yu ? ' ★行真' : ''}`);
-  if (air === 1) { doneAir[1] = 1; pick1(out); }
-  else nextSkier();
+  if (!lane) { toast('先にレーン（1〜' + NL() + '番）を選んでください'); return; }
+  toastTxt = `${nextNo}人目 ${air}エア ${OUT[out][0]}（${lane}番）${yu ? ' ★行真' : ''}`; toast(toastTxt);
+  setAir(air, { type: 'run', no: nextNo, lane, air, out, yu: yu ? 1 : 0 });
 }
-function pick1(o) { document.querySelectorAll('#air1 button').forEach(b => { b.classList.toggle('picked', !!o && b.dataset.o === o); b.classList.toggle('dim', !!o && b.dataset.o !== o); }); }
+function skipAir(air) {
+  if (tooFast()) return;
+  toastTxt = `${nextNo}人目 ${air}エア 見てない`; toast(toastTxt);
+  setAir(air, { type: 'skip', no: nextNo, lane, air, yu: yu ? 1 : 0 });
+}
+function pickAir(air, o) { document.querySelectorAll(`#air${air} .out3 button, #air${air} .skipb`).forEach(b => { b.classList.toggle('picked', !!o && b.dataset.o === o); b.classList.toggle('dim', !!o && b.dataset.o !== o); }); }
+function pick1(o) { pickAir(1, o); }
 function dnf() { if (tooFast()) return; add({ type: 'run', no: nextNo, lane, air: 0, out: 'dnf', yu: yu ? 1 : 0 }); toast(`${nextNo}人目 棄権・転倒`); nextSkier(); }
 let phLane = '', phN = 0;
 function checkPhoto(L) {
@@ -737,6 +752,7 @@ function checkPhoto(L) {
   openPhoto(`${L}番レーン<br>${n}人 通過`);
 }
 let phFile = null;
+const CIR = n => '①②③④⑤⑥'[+n - 1] || n;
 function openPhoto(msg) { $('phMsg').innerHTML = msg; $('ph1').style.display = ''; $('ph2').style.display = 'none'; $('phFile').value = ''; $('phDlg').showModal(); }
 function photoAny() { phLane = lane || ''; phN = nextNo; openPhoto(`${nextNo}人目のところ<br>${lane ? lane + '番レーン' : ''}`); }
 function photoDone() { add({ type: 'photo', lane: phLane, no: nextNo, note: phLane ? `${phLane}番レーン ${phN}人通過後` : `${phN}人目` }); $('phDlg').close(); toast('📷 写真を記録'); }
@@ -747,7 +763,7 @@ function photoTaken(inp) {
   shrink(f).then(b64 => { imgCache[r.id] = b64; return idbPut({ id: r.id, b64, name: '' }); }).then(() => { $('phUp').textContent = 'アプリに送信中…'; flushPhotos(); })
     .catch(e => { $('phUp').textContent = '縮小に失敗：LINEで送ってください'; });
   const ext = (f.name.match(/\.\w+$/) || ['.jpg'])[0];
-  const name = `着地_${dispV(ses.venue)}_${ses.round}_${phLane ? phLane + '番_' : ''}${phN}人後_${hm(r.ts).replace(':', '')}${ext}`;
+  const name = `着地_${dispV(ses.venue)}_${ses.round}_${phLane ? CIR(phLane) + 'レーン_' : ''}${phN}人後_${hm(r.ts).replace(':', '')}${ext}`;
   phFile = new File([f], name, { type: f.type || 'image/jpeg' });
   $('phImg').src = URL.createObjectURL(f);
   $('phMsg2').innerHTML = `📷 ${phLane ? phLane + '番レーン ' : ''}${phN}人通過後`;
@@ -755,14 +771,14 @@ function photoTaken(inp) {
 }
 async function photoShare() {
   if (!phFile) return;
-  const text = `【着地】${dispV(ses.venue)} ${ses.round} ${phLane ? phLane + '番レーン ' : ''}${phN}人通過後`;
+  const text = `【着地】${dispV(ses.venue)} ${ses.round}／${phLane ? CIR(phLane) + 'レーン ' : ''}${phN}人通過後`;
   if (navigator.canShare && navigator.canShare({ files: [phFile] })) {
     try { await navigator.share({ files: [phFile], text }); } catch (e) { }
   } else {
     const a = document.createElement('a'); a.href = URL.createObjectURL(phFile); a.download = phFile.name; a.click(); toast('この端末では共有できないので保存しました');
   }
 }
-function nextSkier() { checkPhoto(lane); lane = ''; paintLane(); doneAir = {}; pick1(''); bump(1); window.scrollTo(0, 0); }
+function nextSkier() { checkPhoto(lane); lane = ''; paintLane(); doneAir = {}; pickAir(1, ''); pickAir(2, ''); bump(1); window.scrollTo(0, 0); }
 function bump(d) { nextNo = Math.max(1, nextNo + d); save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); }
 function toggleYu() { yu = !yu; $('yuBtn').classList.toggle('on', yu); }
 function groom(air) { if (!confirm(`${air}エア着地の整備（スリップ）を記録しますか？`)) return; add({ type: 'groom', air, no: nextNo }); toast(`🧹 ${air}エア着地 整備を記録`); }
@@ -772,8 +788,7 @@ function undo() {
   if (!last) return toast('取り消す記録がありません');
   if (!confirm(`取り消しますか？\n${desc(last)}`)) return;
   add({ type: 'void', target: last.id });
-  if (last.type === 'run') { nextNo = last.no; save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); if (last.yu == 1) { yu = true; $('yuBtn').classList.add('on'); } lane = last.lane; paintLane();
-    if (last.air === 2) { const p1 = cur().filter(r => r.type === 'run' && r.no === last.no && r.air === 1 && !voided.has(r.id)).pop(); doneAir[1] = 1; pick1(p1 ? p1.out : ''); } else { doneAir = {}; pick1(''); } }
+  if (last.type === 'run' || last.type === 'skip') { nextNo = last.no; save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); if (last.yu == 1) { yu = true; $('yuBtn').classList.add('on'); } syncAir(); if (!lane && last.lane) { lane = last.lane; paintLane(); } }
   toast('取り消しました');
 }
 function saveMeas() {
@@ -801,12 +816,13 @@ function desc(r) {
   if (r.type === 'groom') return `🧹 ${r.air}エア着地 整備（${r.no - 1}人目の後）`;
   if (r.type === 'memo') return `✎ ${r.note}`;
   if (r.type === 'photo') return `📷 写真 ${r.note}`;
+  if (r.type === 'skip') return `${r.no}人目${N} ${r.air}エア 見てない`;
   if (r.type === 'meas') return `📏 ${r.air}エア 深さ ${marksOf(r).length}か所 ${r.when || ''}`;
   return '';
 }
 function line(r) {
   const c = r.type === 'run' ? OUT[r.out][1] : r.type === 'groom' ? 'b-groom' : 'b-gray';
-  const lab = r.type === 'run' ? OUT[r.out][0] : r.type === 'groom' ? '整備' : r.type === 'meas' ? '測定' : r.type === 'photo' ? '写真' : 'メモ';
+  const lab = r.type === 'run' ? OUT[r.out][0] : r.type === 'groom' ? '整備' : r.type === 'meas' ? '測定' : r.type === 'photo' ? '写真' : r.type === 'skip' ? '見てない' : 'メモ';
   return `<div><span class="t">${hm(r.ts)}</span><span class="pill ${c}">${lab}</span><span style="flex:1${r.yu == 1 ? ';color:var(--yu)' : ''}">${desc(r)}</span><span class="mut">${r.who || ''}</span></div>`;
 }
 function airBlock(air, C, A) {
