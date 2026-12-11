@@ -93,7 +93,7 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
   </div>
   <div class="card">
     <h2>滑ったレーン</h2>
-    <div class="lanesel" id="laneSel"><button data-l="1">1番</button><button data-l="2">2番</button><button data-l="3">3番</button></div>
+    <div class="lanesel" id="laneSel"></div>
   </div>
   <div class="card" id="air1">
     <h2>1エア 着地</h2>
@@ -175,6 +175,8 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
   <div class="chips" data-k="round"><button>公式練習</button><button>予選1</button><button>予選2</button><button>決勝1</button><button>決勝2</button><button>デュアル</button></div>
   <label>種別</label>
   <div class="chips" data-k="gender"><button>男子</button><button>女子</button></div>
+  <label>レーン数（エア台の数）</label>
+  <div class="chips" data-k="lanes"><button>2</button><button>3</button><button>4</button><button>5</button></div>
   <label>あなたの名前（誰が押したか残すため）</label><input id="f_who" placeholder="城 / 舜哉 / 谷口 …">
   <div class="row" style="margin-top:14px"><button class="big b-groom" onclick="saveSes()">OK</button></div>
 </dialog>
@@ -244,7 +246,7 @@ document.querySelectorAll('.chips').forEach(c => c.addEventListener('click', e =
   if (e.target.tagName !== 'BUTTON') return;
   const on = e.target.classList.contains('on');
   c.querySelectorAll('button').forEach(b => b.classList.remove('on'));
-  if (!on || c.dataset.k === 'round' || c.dataset.k === 'gender' || c.dataset.k === 'mair') e.target.classList.add('on');
+  if (!on || c.dataset.k === 'round' || c.dataset.k === 'gender' || c.dataset.k === 'lanes' || c.dataset.k === 'mair') e.target.classList.add('on');
 }));
 const chip = k => { const b = document.querySelector(`.chips[data-k=${k}] button.on`); return b ? b.textContent : '' };
 const setChip = (k, v) => document.querySelectorAll(`.chips[data-k=${k}] button`).forEach(b => b.classList.toggle('on', b.textContent === v));
@@ -259,16 +261,16 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 // ---- session ----
 function paintHead() {
   $('hVenue').textContent = ses.venue; $('hDate').textContent = ses.date.slice(5).replace('-', '/');
-  $('hRound').textContent = ses.round; $('hGender').textContent = ses.gender; $('hWho').textContent = ses.who ? '(' + ses.who + ')' : '';
+  $('hRound').textContent = ses.round; $('hGender').textContent = ses.gender + ' ' + NL() + 'レーン'; $('hWho').textContent = ses.who ? '(' + ses.who + ')' : '';
   $('nextNo').textContent = nextNo;
 }
 function openSes() {
   $('f_date').value = ses.date; $('f_venue').value = ses.venue; $('f_who').value = ses.who;
-  setChip('round', ses.round); setChip('gender', ses.gender); $('sesDlg').showModal();
+  setChip('round', ses.round); setChip('gender', ses.gender); setChip('lanes', String(ses.lanes || 3)); $('sesDlg').showModal();
 }
 function saveSes() {
-  ses = { date: $('f_date').value || today(), venue: $('f_venue').value.trim() || 'Ruka', round: chip('round') || ses.round, gender: chip('gender') || ses.gender, who: $('f_who').value.trim() };
-  save('ses', ses); SL = parseSL(slText()); nextNo = load('next_' + sesKey(), 1); $('sesDlg').close(); paintHead(); paintSL(); remote = []; pull(); render();
+  ses = { date: $('f_date').value || today(), venue: $('f_venue').value.trim() || 'Ruka', round: chip('round') || ses.round, gender: chip('gender') || ses.gender, lanes: +(chip('lanes') || ses.lanes || 3), who: $('f_who').value.trim() };
+  save('ses', ses); SL = parseSL(slText()); nextNo = load('next_' + sesKey(), 1); $('sesDlg').close(); paintHead(); paintSL(); buildLanes(); drawLand(); remote = []; pull(); render();
 }
 
 
@@ -442,10 +444,11 @@ function landSVG(marks, interactive) {
   <linearGradient id="kick${q}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a96a6"/><stop offset="1" stop-color="#5b6676"/></linearGradient></defs>
   <rect x="0" y="0" width="${W}" height="${H}" fill="url(#snow${q})"/>
   <rect x="0" y="${top}" width="${W}" height="${LH}" fill="url(#cord${q})"/>`;
-  for (let i = 0; i < 3; i++) {
-    const x = i * 100;
-    g += `<path d="M${x + 12} 16 L${x + 88} 16 L${x + 94} 44 L${x + 6} 44 Z" fill="url(#kick${q})"/><rect x="${x + 6}" y="42" width="88" height="5" fill="#f1f5f9" opacity=".7"/>
-    <text x="${x + 50}" y="35" text-anchor="middle" font-size="15" font-weight="800" fill="#fff">${i + 1}番</text>`;
+  const n = NL(), lw0 = W / n, sc = lw0 / 100;
+  for (let i = 0; i < n; i++) {
+    const x = i * lw0;
+    g += `<path d="M${x + 12 * sc} 16 L${x + 88 * sc} 16 L${x + 94 * sc} 44 L${x + 6 * sc} 44 Z" fill="url(#kick${q})"/><rect x="${x + 6 * sc}" y="42" width="${88 * sc}" height="5" fill="#f1f5f9" opacity=".7"/>
+    <text x="${x + lw0 / 2}" y="35" text-anchor="middle" font-size="${n > 3 ? 13 : 15}" font-weight="800" fill="#fff">${i + 1}番</text>`;
     if (i) g += `<line x1="${x}" y1="${top}" x2="${x}" y2="${H - 6}" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6 5"/>`;
   }
   [1, 2].forEach(k => g += `<line x1="0" y1="${top + LH * k / 3}" x2="${W}" y2="${top + LH * k / 3}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="2 4"/>`);
@@ -470,7 +473,7 @@ function drawOne(air) {
     const hit = e.target.closest('g[data-i]');
     if (hit) { editI = +hit.dataset.i; pend = null; openDep(marks[air][editI]); return; }
     if (Y < L.top) return toast('着地の部分をタップしてください');
-    pend = { lane: String(Math.min(3, Math.floor(X / 100) + 1)), x: +(X / L.W).toFixed(3), y: +((Y - L.top) / L.LH).toFixed(3) };
+    pend = { lane: String(Math.min(NL(), Math.floor(X / (L.W / NL())) + 1)), x: +(X / L.W).toFixed(3), y: +((Y - L.top) / L.LH).toFixed(3) };
     editI = -1; marks[air].push(Object.assign({ d: 0 }, pend)); drawOne(air); openDep(pend);
   });
   $('markList' + air).innerHTML = marks[air].map(m => `<div><span class="pill" style="background:${DEP[m.d] ? DEP[m.d][1] : '#475569'}">${DEP[m.d] ? DEP[m.d][0] : '?'}</span><span>${m.lane}番 ・ ${ZN[ZONE(m.y)]}${m.s ? ' ・ ' + m.s : ' ・ <span style="color:#f59e0b">雪質なし</span>'}</span></div>`).join('');
@@ -502,7 +505,18 @@ function add(r) {
 }
 const OUT = { ok: ['問題なし', 'b-ok'], sink: ['詰まった', 'b-mid'], bury: ['埋まった', 'b-bad'], dnf: ['棄権・転倒', 'b-gray'] };
 let lane = '';
-document.querySelectorAll('#laneSel button').forEach(b => b.onclick = () => { lane = b.dataset.l; paintLane(); });
+function NL() {  // レーン数：大会設定＋記録に出てきた一番大きいレーン番号
+  let n = ses.lanes || 3;
+  all().forEach(r => { if (r.venue === ses.venue && r.date === ses.date && +r.lane > n) n = +r.lane; });
+  return Math.min(5, n);
+}
+function buildLanes() {
+  const n = NL(), el = $('laneSel');
+  el.style.gridTemplateColumns = `repeat(${n},1fr)`;
+  el.innerHTML = Array.from({ length: n }, (_, i) => `<button data-l="${i + 1}">${i + 1}番</button>`).join('');
+  el.querySelectorAll('button').forEach(b => b.onclick = () => { lane = b.dataset.l; paintLane(); });
+  paintLane();
+}
 function paintLane() { document.querySelectorAll('#laneSel button').forEach(b => b.classList.toggle('on', b.dataset.l === lane)); }
 let doneAir = {};
 let lastTap = 0;
@@ -600,7 +614,7 @@ function airBlock(air, C, A) {
   const after = g ? runs.filter(r => r.ts > g.ts) : runs;
   const l5 = runs.slice(-5), b5 = l5.filter(r => r.out === 'bury').length, m5 = l5.filter(r => r.out === 'sink').length;
   const first = after.find(r => r.out === 'sink' || r.out === 'bury');
-  const heat = ['1', '2', '3'].map(k => {
+  const heat = Array.from({ length: NL() }, (_, i) => String(i + 1)).map(k => {
     const m = after.filter(r => r.lane === k && r.out === 'sink').length, b = after.filter(r => r.lane === k && r.out === 'bury').length, n = after.filter(r => r.lane === k).length;
     const bg = b ? 'var(--bad)' : m ? 'var(--mid)' : '#0b1220';
     return `<div style="background:${bg}">${k}番<br><span style="font-size:24px">${m + b}/${n}</span><br><span style="font-size:12px">詰${m}・埋${b}</span></div>`;
@@ -613,7 +627,7 @@ function airBlock(air, C, A) {
       <div class="s"><div class="k">直近5人 詰</div><div class="n" style="color:var(--mid)">${runs.length ? m5 : '–'}</div></div>
       <div class="s"><div class="k">直近5人 埋</div><div class="n" style="color:var(--bad)">${runs.length ? b5 : '–'}</div></div>
     </div>
-    <h2 style="margin-top:10px">整備後 レーン別（詰＋埋／滑った人数）</h2><div class="heat">${heat}</div>
+    <h2 style="margin-top:10px">整備後 レーン別（詰＋埋／滑った人数）</h2><div class="heat" style="grid-template-columns:repeat(${NL()},1fr)">${heat}</div>
     <p class="mut" style="margin:6px 0">${first ? `整備後、最初に詰まった/埋まったのは <b>${first.no}人目</b>` : '整備後、詰まった/埋まったはまだなし'}</p>
     <h2 style="margin-top:10px">深さ（スコップ目盛）<span class="mut">${meas ? ` ${hm(meas.ts)} ${meas.when || ''} ${meas.snow || ''} ${meas.temp ? meas.temp + '℃' : ''}` : ' 未測定'}</span></h2>
     ${dg}` };
@@ -663,7 +677,7 @@ async function pull() {
 window.addEventListener('online', flush);
 setInterval(() => { flush(); pull(); }, 20000);
 
-SL = parseSL(slText()); paintHead(); paintSL(); drawLand(); render(); setSync(); flush(); pull();
+SL = parseSL(slText()); paintHead(); buildLanes(); paintSL(); drawLand(); render(); setSync(); flush(); pull();
 if (!ses.who) openSes();
 </script>
 </body>
