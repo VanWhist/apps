@@ -222,8 +222,14 @@ body.test header{background:#3b2f05}
   <label>あなたの名前（誰が押したか残すため）</label><input id="f_who" placeholder="城 / 舜哉 / 谷口 …">
   <div class="row" style="margin-top:14px"><button class="big b-groom" onclick="saveSes()">OK</button></div>
   <div style="margin-top:14px;text-align:center"><a id="modeLink" style="color:var(--mut);font-size:14px"></a></div>
+  <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:12px"><button class="big" style="background:#7f1d1d;min-height:48px;font-size:16px" onclick="askReset()">🗑 記録をリセット</button></div>
 </dialog>
 
+<dialog id="rsDlg" style="background:#450a0a">
+  <h3 style="margin-top:0">本当にリセットしますか？</h3>
+  <p id="rsMsg" style="line-height:1.6"></p>
+  <div class="row" style="margin-top:12px"><button class="big b-gray" onclick="$('rsDlg').close()">いいえ</button><button class="big" style="background:#dc2626" onclick="doReset()">はい</button></div>
+</dialog>
 <dialog id="skDlg">
   <h3 style="margin-top:0">見てない記録（あとで入力）</h3>
   <p class="mut" style="margin-top:0">ビデオで確認して、選手を押すと入力画面に移ります。1エア・2エアを押すとこの一覧に戻ります。</p>
@@ -376,6 +382,17 @@ function pickEv(keep) {
 function quickRound(r) {
   if (r === ses.round) return;
   ses.round = r; save('ses', ses); SL = parseSL(slText()); nextNo = load('next_' + sesKey(), 1); paintHead(); paintSL(); render(); toast(r + 'に切り替え');
+}
+function askReset() {
+  const v = dispV(ses.venue);
+  $('rsMsg').innerHTML = `${TEST ? '【テスト用】' : ''}<b>${v}</b> のこれまでの記録（滑走・深さ・整備・写真）が、全員の画面から消えます。<br>スタートリストは残ります。<br><span class="mut">シートには残るので、間違えたときは戻せます。</span>`;
+  $('rsDlg').showModal();
+}
+function doReset() {
+  add({ type: 'reset', note: 'リセット' });
+  Object.keys(localStorage).filter(k => k.startsWith(LS('next_')) || k.startsWith(LS('ph_'))).forEach(k => localStorage.removeItem(k));
+  nextNo = 1; editMode = false; lane = ''; doneAir = {}; pickAir(1, ''); pickAir(2, ''); paintLane();
+  $('rsDlg').close(); $('sesDlg').close(); paintHead(); paintSL(); buildLanes(); drawLand(); render(); toast('リセットしました');
 }
 function saveSes() {
   ses = { date: $('f_date').value || today(), venue: (TEST ? TP : '') + ($('f_venue').value.trim() || 'Ruka'), round: chip('round') || ses.round, gender: chip('gender') || ses.gender, lanes: +(chip('lanes') || ses.lanes || 3), who: $('f_who').value.trim() };
@@ -616,7 +633,7 @@ async function openRev() {
   $('revMsg').textContent = '読み込み中…';
   if (API) { try { const j = await fetch(API).then(r => r.json()); if (j.ok) revRows = j.rows; } catch (e) { } }
   const m = new Map(); (revRows || []).concat(mine).forEach(r => m.set(r.id, r)); revRows = [...m.values()].sort((a, b) => a.ts - b.ts);
-  revRows = revRows.filter(modeOK);
+  revRows = applyReset(revRows.filter(modeOK));
   const vd = new Set(revRows.filter(r => r.type === 'void').map(r => r.target)); revRows = revRows.filter(r => r.type !== 'void' && !vd.has(r.id));
   const evs = [...new Set(revRows.filter(r => r.type === 'run' || r.type === 'meas').map(r => [r.date, r.venue, r.gender].join('|')))].sort().reverse();
   if (!evs.length) { $('revMsg').textContent = 'まだ記録がありません'; $('revBody').innerHTML = ''; $('revEv').innerHTML = ''; return; }
@@ -806,7 +823,8 @@ function toggleYu() { yu = !yu; $('yuBtn').classList.toggle('on', yu); }
 function groom(air) { if (!confirm(`${air}エア着地の整備（スリップ）を記録しますか？`)) return; add({ type: 'groom', air, no: nextNo }); toast(`🧹 ${air}エア着地 整備を記録`); }
 function memo() { const t = prompt('メモ（気づいたこと）'); if (t) { add({ type: 'memo', no: nextNo, note: t }); toast('メモを記録'); } }
 function undo() {
-  const last = [...mine].reverse().find(r => r.type !== 'void' && r.type !== 'sl' && r.type !== 'photo' && !isVoided(r.id) && r.date === ses.date && r.round === ses.round && r.gender === ses.gender);
+  const vis = new Set(all().map(r => r.id));
+  const last = [...mine].reverse().find(r => vis.has(r.id) && r.type !== 'reset' && r.type !== 'void' && r.type !== 'sl' && r.type !== 'photo' && !isVoided(r.id) && r.date === ses.date && r.round === ses.round && r.gender === ses.gender);
   if (!last) return toast('取り消す記録がありません');
   if (!confirm(`取り消しますか？\n${desc(last)}`)) return;
   add({ type: 'void', target: last.id });
@@ -828,7 +846,12 @@ function saveMeas() {
 }
 
 // ---- view ----
-const all = () => { const m = new Map(); remote.concat(mine).filter(modeOK).forEach(r => m.set(r.id, r)); return [...m.values()].sort((a, b) => a.ts - b.ts) };
+// リセット：type 'reset' の記録より前の、同じ会場の記録を隠す（シートには残るので戻せる。スタートリストは残す）
+function applyReset(rows) {
+  const rs = {}; rows.forEach(r => { if (r.type === 'reset' && !(rs[r.venue] > r.ts)) rs[r.venue] = r.ts; });
+  return rows.filter(r => r.type === 'reset' || r.type === 'sl' || !(rs[r.venue] && r.ts <= rs[r.venue]));
+}
+const all = () => { const m = new Map(); remote.concat(mine).filter(modeOK).forEach(r => m.set(r.id, r)); return applyReset([...m.values()]).sort((a, b) => a.ts - b.ts) };
 let voided = new Set();
 const isVoided = id => voided.has(id);
 const cur = () => all().filter(r => r.date === ses.date && r.venue === ses.venue && r.round === ses.round && r.gender === ses.gender);
@@ -872,9 +895,16 @@ function airBlock(air, C, A) {
     ${dg}` };
 }
 function render() {
-  const A = all(); voided = new Set(A.filter(r => r.type === 'void').map(r => r.target));
-  const C = cur().filter(r => r.type !== 'void' && r.type !== 'sl' && !voided.has(r.id));
-  $('myLog').innerHTML = mine.filter(r => r.type !== 'void' && r.type !== 'sl' && !voided.has(r.id)).slice(-6).reverse().map(line).join('') || '<span class="mut">まだありません</span>';
+  const A = all();
+  const rz = A.filter(r => r.type === 'reset' && r.venue === ses.venue).pop();
+  if (rz && rz.ts > load('seenReset_' + ses.venue, 0)) { // 他の人がリセットしたら、この端末の続き番号もリセット
+    save('seenReset_' + ses.venue, rz.ts);
+    Object.keys(localStorage).filter(k => k.startsWith(LS('next_')) || k.startsWith(LS('ph_'))).forEach(k => localStorage.removeItem(k));
+    nextNo = 1; $('nextNo').textContent = nextNo; editMode = false; paintSL();
+  } voided = new Set(A.filter(r => r.type === 'void').map(r => r.target));
+  const C = cur().filter(r => r.type !== 'void' && r.type !== 'sl' && r.type !== 'reset' && !voided.has(r.id));
+  const vis = new Set(A.map(r => r.id));
+  $('myLog').innerHTML = mine.filter(r => vis.has(r.id) && r.type !== 'reset' && r.type !== 'void' && r.type !== 'sl' && !voided.has(r.id)).slice(-6).reverse().map(line).join('') || '<span class="mut">まだありません</span>';
   $('allLog').innerHTML = C.slice().reverse().map(line).join('') || '<span class="mut">まだありません</span>';
   const runs = C.filter(r => r.type === 'run');
   $('sLast').textContent = runs.length ? Math.max(...runs.map(r => r.no)) : '–';
