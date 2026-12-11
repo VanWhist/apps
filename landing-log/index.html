@@ -115,18 +115,14 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
   <div class="card">
     <h2>どの着地を測ったか</h2>
     <div class="chips" data-k="mair" style="margin-bottom:12px"><button class="on">1エア</button><button>2エア</button></div>
-    <h2>着地の深さ（cm）</h2>
-    <div class="grid9">
-      <div></div><div class="h">1番</div><div class="h">2番</div><div class="h">3番</div>
-      <div class="h">頭</div><input inputmode="decimal" id="d_T1"><input inputmode="decimal" id="d_T2"><input inputmode="decimal" id="d_T3">
-      <div class="h">真ん中</div><input inputmode="decimal" id="d_M1"><input inputmode="decimal" id="d_M2"><input inputmode="decimal" id="d_M3">
-      <div class="h">抜け</div><input inputmode="decimal" id="d_B1"><input inputmode="decimal" id="d_B2"><input inputmode="decimal" id="d_B3">
-    </div>
-    <p class="mut" style="margin:8px 0 0">頭＝着地の上端／抜け＝1つ目のコブの手前。時間がなければ「真ん中」の3レーンだけでOK。</p>
+    <h2>測った場所をタップ → スコップの目盛を選ぶ</h2>
+    <div id="landWrap" style="position:relative"></div>
+    <p class="mut" style="margin:8px 0 0">上がエア台（1番・2番・3番）、下が着地です。×をタップすると直す・消すができます。</p>
+    <div id="markList" class="log" style="margin-top:6px"></div>
   </div>
   <div class="card">
     <h2>測った道具</h2>
-    <div class="chips" data-k="tool"><button>スコップ</button><button>ストック</button><button>プローブ</button></div>
+    <div class="chips" data-k="tool"><button class="on">スコップ</button><button>ストック</button><button>プローブ</button></div>
     <h2 style="margin-top:12px">雪質</h2>
     <div class="chips" data-k="snow"><button>新雪</button><button>締まり</button><button>シャバ</button><button>アイス</button></div>
     <h2 style="margin-top:12px">タイミング</h2>
@@ -172,6 +168,18 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
   <div class="chips" data-k="gender"><button>男子</button><button>女子</button></div>
   <label>あなたの名前（誰が押したか残すため）</label><input id="f_who" placeholder="城 / 舜哉 / 谷口 …">
   <div class="row" style="margin-top:14px"><button class="big b-groom" onclick="saveSes()">OK</button></div>
+</dialog>
+
+<dialog id="depDlg">
+  <h3 style="margin-top:0" id="depTitle">深さ</h3>
+  <p class="mut" style="margin-top:0">スコップを差して、硬い層に当たったところの目盛</p>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+    <button class="big" style="background:#16a34a" onclick="setDepth(1)">1/3</button>
+    <button class="big" style="background:#ca8a04" onclick="setDepth(2)">2/3</button>
+    <button class="big" style="background:#ea580c" onclick="setDepth(3)">3/3（全部）</button>
+    <button class="big" style="background:#dc2626" onclick="setDepth(4)">3/3より深い</button>
+  </div>
+  <div class="row" style="margin-top:10px"><button class="big b-gray" style="min-height:52px" onclick="cancelMark()">やめる</button><button class="big b-gray" style="min-height:52px;display:none" id="depDel" onclick="delMark()">この×を消す</button></div>
 </dialog>
 
 <dialog id="slDlg">
@@ -395,6 +403,57 @@ document.addEventListener('change', async e => {
   } catch (err) { $('slPdfMsg').textContent = 'PDFを読めませんでした：' + err.message; }
 });
 
+
+// ---- 着地の図（写真をもとにした簡易図） ----
+const DEP = { 1: ['1/3', '#16a34a'], 2: ['2/3', '#ca8a04'], 3: ['3/3', '#ea580c'], 4: ['3/3超', '#dc2626'] };
+const ZONE = y => y < 0.3333 ? 'T' : y < 0.6667 ? 'M' : 'B';
+const ZN = { T: '頭', M: '真ん中', B: '抜け' };
+let svgN = 0;
+function landSVG(marks, interactive) {
+  const q = 's' + (++svgN);
+  const W = 300, H = 330, top = 54, LH = H - top - 6;
+  let g = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block;border-radius:12px;${interactive ? 'touch-action:manipulation;cursor:crosshair' : ''}" ${interactive ? 'id="landSvg"' : ''}>
+  <defs><linearGradient id="snow${q}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8edf3"/><stop offset="1" stop-color="#c9d3de"/></linearGradient>
+  <pattern id="cord${q}" width="8" height="7" patternUnits="userSpaceOnUse"><path d="M0 3.5 Q2 2.2 4 3.5 T8 3.5" stroke="#aab6c4" stroke-width="1.1" fill="none" opacity=".75"/></pattern>
+  <linearGradient id="kick${q}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a96a6"/><stop offset="1" stop-color="#5b6676"/></linearGradient></defs>
+  <rect x="0" y="0" width="${W}" height="${H}" fill="url(#snow${q})"/>
+  <rect x="0" y="${top}" width="${W}" height="${LH}" fill="url(#cord${q})"/>`;
+  for (let i = 0; i < 3; i++) {
+    const x = i * 100;
+    g += `<path d="M${x + 12} 16 L${x + 88} 16 L${x + 94} 44 L${x + 6} 44 Z" fill="url(#kick${q})"/><rect x="${x + 6}" y="42" width="88" height="5" fill="#f1f5f9" opacity=".7"/>
+    <text x="${x + 50}" y="35" text-anchor="middle" font-size="15" font-weight="800" fill="#fff">${i + 1}番</text>`;
+    if (i) g += `<line x1="${x}" y1="${top}" x2="${x}" y2="${H - 6}" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6 5"/>`;
+  }
+  [1, 2].forEach(k => g += `<line x1="0" y1="${top + LH * k / 3}" x2="${W}" y2="${top + LH * k / 3}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="2 4"/>`);
+  ['頭', '真ん中', '抜け'].forEach((t, k) => g += `<text x="4" y="${top + LH * (k + .5) / 3 + 4}" font-size="10" fill="#64748b">${t}</text>`);
+  (marks || []).forEach((m, i) => {
+    const cx = m.x * W, cy = top + m.y * LH, c = DEP[m.d] ? DEP[m.d][1] : '#0f172a', l = DEP[m.d] ? DEP[m.d][0] : '?';
+    g += `<g data-i="${i}"><line x1="${cx - 9}" y1="${cy - 9}" x2="${cx + 9}" y2="${cy + 9}" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/><line x1="${cx + 9}" y1="${cy - 9}" x2="${cx - 9}" y2="${cy + 9}" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/>
+    <rect x="${cx + 9}" y="${cy - 20}" width="${l.length * 7 + 8}" height="15" rx="4" fill="${c}"/><text x="${cx + 13}" y="${cy - 9}" font-size="11" font-weight="800" fill="#fff">${l}</text>
+    <circle cx="${cx}" cy="${cy}" r="18" fill="transparent"/></g>`;
+  });
+  return { svg: g + '</svg>', W, H, top, LH };
+}
+let marks = [], editI = -1, pend = null;
+function drawLand() {
+  const L = landSVG(marks, true); $('landWrap').innerHTML = L.svg;
+  $('landSvg').addEventListener('click', e => {
+    const svg = $('landSvg'), r = svg.getBoundingClientRect();
+    const X = (e.clientX - r.left) / r.width * L.W, Y = (e.clientY - r.top) / r.height * L.H;
+    const hit = e.target.closest('g[data-i]');
+    if (hit) { editI = +hit.dataset.i; pend = null; openDep(marks[editI]); return; }
+    if (Y < L.top) return toast('着地の部分をタップしてください');
+    pend = { lane: String(Math.min(3, Math.floor(X / 100) + 1)), x: +(X / L.W).toFixed(3), y: +((Y - L.top) / L.LH).toFixed(3) };
+    editI = -1; marks.push(Object.assign({ d: 0 }, pend)); drawLand(); openDep(pend);
+  });
+  $('markList').innerHTML = marks.map(m => `<div><span class="pill" style="background:${DEP[m.d] ? DEP[m.d][1] : '#475569'}">${DEP[m.d] ? DEP[m.d][0] : '?'}</span><span>${m.lane}番 ・ ${ZN[ZONE(m.y)]}</span></div>`).join('');
+}
+function openDep(m) { $('depTitle').textContent = `${m.lane}番 ・ ${ZN[ZONE(m.y)]} の深さ`; $('depDel').style.display = editI >= 0 ? '' : 'none'; $('depDlg').showModal(); }
+function setDepth(d) { if (editI >= 0) marks[editI].d = d; else marks[marks.length - 1].d = d; $('depDlg').close(); drawLand(); }
+function cancelMark() { if (editI < 0 && pend) marks.pop(); $('depDlg').close(); drawLand(); }
+function delMark() { if (editI >= 0) marks.splice(editI, 1); $('depDlg').close(); drawLand(); }
+const marksOf = r => r.marks || (r.target && r.target[0] === '[' ? (() => { try { return JSON.parse(r.target) } catch (e) { return [] } })() : []);
+
 // ---- records ----
 function add(r) {
   r = Object.assign({ id: uid(), ts: Date.now(), date: ses.date, venue: ses.venue, round: ses.round, gender: ses.gender, who: ses.who }, r);
@@ -427,15 +486,15 @@ function undo() {
     if (last.air === 2) { doneAir[1] = 1; $('air1').classList.add('done'); } else { doneAir = {}; $('air1').classList.remove('done'); } }
   toast('取り消しました');
 }
-const DK = ['T1', 'T2', 'T3', 'M1', 'M2', 'M3', 'B1', 'B2', 'B3'];
 function saveMeas() {
-  const d = {}; let n = 0;
-  DK.forEach(k => { const v = $('d_' + k).value.trim(); if (v !== '') { d[k] = parseFloat(v); n++ } });
-  if (!n) return toast('深さを1つ以上入れてください');
+  const ms = marks.filter(m => m.d);
+  if (!ms.length) return toast('着地をタップして深さを1つ以上入れてください');
+  const depth = {};  // 表計算用：レーン×頭/真ん中/抜け ごとの最大目盛（1〜4＝1/3〜3/3超）
+  ms.forEach(m => { const k = ZONE(m.y) + m.lane; depth[k] = Math.max(depth[k] || 0, m.d); });
   const air = chip('mair') === '2エア' ? 2 : 1;
-  add({ type: 'meas', air, depth: d, tool: chip('tool'), snow: chip('snow'), when: chip('when'), temp: $('m_temp').value.trim(), note: $('m_note').value.trim() });
-  DK.forEach(k => $('d_' + k).value = ''); $('m_note').value = '';
-  toast(`${air}エア 深さを保存しました`);
+  add({ type: 'meas', air, marks: ms, target: JSON.stringify(ms), depth, tool: chip('tool'), snow: chip('snow'), when: chip('when'), temp: $('m_temp').value.trim(), note: $('m_note').value.trim() });
+  marks = []; drawLand(); $('m_note').value = '';
+  toast(`${air}エア 深さ${ms.length}か所を保存しました`);
 }
 
 // ---- view ----
@@ -448,7 +507,7 @@ function desc(r) {
   if (r.type === 'run') return r.out === 'dnf' ? `${r.no}人目${N} 棄権・転倒${r.yu == 1 ? ' ★行真' : ''}` : `${r.no}人目${N} ${r.air}エア ${OUT[r.out][0]}（${r.lane}番）${r.yu == 1 ? ' ★行真' : ''}`;
   if (r.type === 'groom') return `🧹 ${r.air}エア着地 整備（${r.no - 1}人目の後）`;
   if (r.type === 'memo') return `✎ ${r.note}`;
-  if (r.type === 'meas') return `📏 ${r.air}エア 深さ ${Object.values(r.depth).join('/')}cm ${r.when || ''}`;
+  if (r.type === 'meas') return `📏 ${r.air}エア 深さ ${marksOf(r).length}か所 ${r.when || ''}`;
   return '';
 }
 function line(r) {
@@ -468,9 +527,7 @@ function airBlock(air, C, A) {
     return `<div style="background:${bg}">${k}番<br><span style="font-size:24px">${m + b}/${n}</span><br><span style="font-size:12px">詰${m}・埋${b}</span></div>`;
   }).join('');
   const meas = A.filter(r => r.type === 'meas' && r.air === air && !voided.has(r.id) && r.date === ses.date && r.venue === ses.venue).pop();
-  const v = k => meas && meas.depth[k] != null ? meas.depth[k] : '–';
-  const dg = '<div></div><div class="h">1番</div><div class="h">2番</div><div class="h">3番</div>' +
-    [['T', '頭'], ['M', '真ん中'], ['B', '抜け']].map(([r, nm]) => `<div class="h">${nm}</div>` + ['1', '2', '3'].map(c => `<div style="text-align:center;font-size:22px;font-weight:900">${v(r + c)}</div>`).join('')).join('');
+  const dg = meas ? landSVG(marksOf(meas), false).svg : '';
   return { b5, html: `<h2 style="font-size:18px;color:var(--tx)">${air}エア 着地</h2>
     <div class="stat" style="grid-template-columns:repeat(3,1fr)">
       <div class="s"><div class="k">整備から</div><div class="n">${after.length}</div><div class="k">${g ? '整備 ' + hm(g.ts) : '整備記録なし'}</div></div>
@@ -479,8 +536,8 @@ function airBlock(air, C, A) {
     </div>
     <h2 style="margin-top:10px">整備後 レーン別（詰＋埋／滑った人数）</h2><div class="heat">${heat}</div>
     <p class="mut" style="margin:6px 0">${first ? `整備後、最初に詰まった/埋まったのは <b>${first.no}人目</b>` : '整備後、詰まった/埋まったはまだなし'}</p>
-    <h2 style="margin-top:10px">深さ（cm）<span class="mut">${meas ? ` ${hm(meas.ts)} ${meas.when || ''} ${meas.tool || ''} ${meas.snow || ''} ${meas.temp ? meas.temp + '℃' : ''}` : ' 未測定'}</span></h2>
-    <div class="grid9">${dg}</div>` };
+    <h2 style="margin-top:10px">深さ（スコップ目盛）<span class="mut">${meas ? ` ${hm(meas.ts)} ${meas.when || ''} ${meas.tool || ''} ${meas.snow || ''} ${meas.temp ? meas.temp + '℃' : ''}` : ' 未測定'}</span></h2>
+    ${dg}` };
 }
 function render() {
   const A = all(); voided = new Set(A.filter(r => r.type === 'void').map(r => r.target));
@@ -526,7 +583,7 @@ async function pull() {
 window.addEventListener('online', flush);
 setInterval(() => { flush(); pull(); }, 20000);
 
-SL = parseSL(slText()); paintHead(); paintSL(); render(); setSync(); flush(); pull();
+SL = parseSL(slText()); paintHead(); paintSL(); drawLand(); render(); setSync(); flush(); pull();
 if (!ses.who) openSes();
 </script>
 </body>
