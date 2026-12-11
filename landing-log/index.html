@@ -2,13 +2,15 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="robots" content="noindex">
 <title>着地ログ（1エア・2エア）</title>
 <style>
 :root{--bg:#0f172a;--card:#1e293b;--line:#334155;--tx:#f1f5f9;--mut:#94a3b8;--ok:#16a34a;--mid:#f59e0b;--bad:#dc2626;--acc:#38bdf8;--yu:#e879f9}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+body{-webkit-user-select:none;user-select:none}
+input,textarea{-webkit-user-select:text;user-select:text}
 body{margin:0;background:var(--bg);color:var(--tx);font-family:-apple-system,"Hiragino Sans",sans-serif;font-size:17px;padding-bottom:90px}
 header{position:sticky;top:0;z-index:5;background:#020617;padding:8px 10px env(safe-area-inset-top);border-bottom:1px solid var(--line)}
 .ses{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:15px}
@@ -78,9 +80,10 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
 <section class="pane on" id="p-run">
   <div class="card">
     <h2>選手（スタート順）</h2>
-    <div class="num"><button onclick="bump(-1)">−</button><div class="v" id="nextNo">1</div><button onclick="bump(1)">＋</button></div>
+    <div class="num"><button onclick="bump(-1); syncAir()">−</button><div class="v" id="nextNo">1</div><button onclick="bump(1); syncAir()">＋</button></div>
     <div id="who1" style="text-align:center;font-size:22px;font-weight:900;margin-top:6px"></div>
     <div id="upc" class="mut" style="text-align:center;margin-top:4px"></div>
+    <button id="resumeBtn" class="big" style="display:none;margin-top:8px;min-height:56px;background:#0ea5e9;color:#000" onclick="resume()"></button>
     <div class="row" style="margin-top:8px"><button class="big b-gray" style="min-height:48px;font-size:16px" onclick="openSL()">📋 スタートリスト（<span id="slRound"></span>）</button></div>
     <div style="margin-top:8px"><button class="toggle" id="yuBtn" onclick="toggleYu()">★ この選手は行真</button></div>
   </div>
@@ -340,6 +343,7 @@ const isYuName = e => e && /HORISHIMA/i.test(e.name);
 function nm(no) { const e = SL[no]; return e ? `${e.name}（${e.nat}・${e.bib}）` : ''; }
 function yuNo() { return +Object.keys(SL).find(k => isYuName(SL[k])) || 0; }
 function paintSL() {
+  setTimeout(paintResume, 0);
   $('slRound').textContent = ses.round + (Object.keys(SL).length ? ' ' + Object.keys(SL).length + '人' : ' 未登録');
   const e = SL[nextNo];
   $('who1').innerHTML = e ? `<span style="${isYuName(e) ? 'color:var(--yu)' : ''}">${e.name} <span class="mut">${e.nat} #${e.bib}</span></span>` : (Object.keys(SL).length ? '<span class="mut">リスト外</span>' : '');
@@ -478,7 +482,30 @@ let lane = '';
 document.querySelectorAll('#laneSel button').forEach(b => b.onclick = () => { lane = b.dataset.l; paintLane(); });
 function paintLane() { document.querySelectorAll('#laneSel button').forEach(b => b.classList.toggle('on', b.dataset.l === lane)); }
 let doneAir = {};
+let lastTap = 0;
+function tooFast() { const t = Date.now(); if (t - lastTap < 450) return true; lastTap = t; return false; }
+function resumeNo() {
+  const runs = cur().filter(r => r.type === 'run' && !voided.has(r.id));
+  if (!runs.length) return 1;
+  const mx = Math.max(...runs.map(r => r.no));
+  return runs.some(r => r.no === mx && (r.air === 2 || r.out === 'dnf')) ? mx + 1 : mx;
+}
+function paintResume() {
+  const n = resumeNo(), b = $('resumeBtn');
+  if (n === nextNo) { b.style.display = 'none'; return; }
+  b.style.display = ''; b.textContent = `↩ 記録の続き（${n}番目${SL[n] ? ' ' + SL[n].name.split(' ')[0] : ''}）に戻る`;
+}
+function resume() {
+  nextNo = resumeNo(); save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); syncAir();
+}
+function syncAir() {  // 表示中の選手に1エアだけ記録済みなら、その状態を見せる
+  const a1 = cur().filter(r => r.type === 'run' && r.no === nextNo && r.air === 1 && !voided.has(r.id)).pop();
+  const a2 = cur().some(r => r.type === 'run' && r.no === nextNo && (r.air === 2 || r.out === 'dnf') && !voided.has(r.id));
+  if (a1 && !a2) { lane = a1.lane; doneAir = { 1: 1 }; pick1(a1.out); } else { lane = ''; doneAir = {}; pick1(''); }
+  paintLane();
+}
 function rec(air, out) {
+  if (tooFast()) return;
   if (!lane) { toast('先にレーン（1〜3番）を選んでください'); return; }
   add({ type: 'run', no: nextNo, lane, air, out, yu: yu ? 1 : 0 });
   toast(`${nextNo}人目 ${air}エア ${OUT[out][0]}（${lane}番）${yu ? ' ★行真' : ''}`);
@@ -486,7 +513,7 @@ function rec(air, out) {
   else nextSkier();
 }
 function pick1(o) { document.querySelectorAll('#air1 button').forEach(b => { b.classList.toggle('picked', !!o && b.dataset.o === o); b.classList.toggle('dim', !!o && b.dataset.o !== o); }); }
-function dnf() { add({ type: 'run', no: nextNo, lane, air: 0, out: 'dnf', yu: yu ? 1 : 0 }); toast(`${nextNo}人目 棄権・転倒`); nextSkier(); }
+function dnf() { if (tooFast()) return; add({ type: 'run', no: nextNo, lane, air: 0, out: 'dnf', yu: yu ? 1 : 0 }); toast(`${nextNo}人目 棄権・転倒`); nextSkier(); }
 let phLane = '', phN = 0;
 function checkPhoto(L) {
   if (!L) return;
@@ -579,6 +606,7 @@ function render() {
   $('sYu').innerHTML = yr.length ? yr.map(r => r.out === 'dnf' ? '棄権・転倒' : `${r.air}エア ${OUT[r.out][0]}`).join('<br>') : 'まだ';
   const last = runs.length ? Math.max(...runs.map(r => r.no)) : 0, y = yuNo();
   $('sNext').innerHTML = [1, 2, 3].map(i => SL[last + i] ? `${last + i}. ${SL[last + i].name}` : '').filter(Boolean).join('<br>') + (y && last < y ? `<div style="color:var(--yu);margin-top:4px">★行真まであと ${y - last} 人（${y}番目）</div>` : '');
+  paintResume();
   const b1 = airBlock(1, C, A), b2 = airBlock(2, C, A);
   $('st1').innerHTML = b1.html; $('st2').innerHTML = b2.html;
   const al = [b1.b5 >= 2 ? `1エアで直近5人中${b1.b5}人埋まり` : '', b2.b5 >= 2 ? `2エアで直近5人中${b2.b5}人埋まり` : ''].filter(Boolean);
