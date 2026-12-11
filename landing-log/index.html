@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex">
+<title>1エア着地ログ</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--line:#334155;--tx:#f1f5f9;--mut:#94a3b8;--ok:#16a34a;--mid:#f59e0b;--bad:#dc2626;--acc:#38bdf8;--yu:#e879f9}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:-apple-system,"Hiragino Sans",sans-serif;font-size:17px;padding-bottom:90px}
+header{position:sticky;top:0;z-index:5;background:#020617;padding:8px 10px env(safe-area-inset-top);border-bottom:1px solid var(--line)}
+.ses{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:15px}
+.ses b{color:var(--acc)}
+.sync{margin-left:auto;font-size:13px;padding:3px 8px;border-radius:10px;background:#334155}
+.sync.ng{background:#7f1d1d}.sync.ok{background:#14532d}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#020617;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;padding:16px 0;font-size:17px;background:none;border:0;color:var(--mut);font-weight:700}
+nav button.on{color:var(--acc);box-shadow:inset 0 3px 0 var(--acc)}
+main{padding:10px}
+.pane{display:none}.pane.on{display:block}
+.card{background:var(--card);border-radius:12px;padding:12px;margin-bottom:10px}
+h2{font-size:15px;color:var(--mut);margin:0 0 8px;font-weight:600}
+button{font-family:inherit;cursor:pointer}
+.big{width:100%;min-height:64px;border:0;border-radius:12px;font-size:20px;font-weight:800;color:#fff}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.num{display:flex;align-items:center;gap:8px}
+.num button{width:72px;height:72px;font-size:34px;border-radius:12px;border:0;background:#475569;color:#fff;font-weight:800}
+.num .v{flex:1;text-align:center;font-size:48px;font-weight:900}
+.lanes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.lanes .lh{text-align:center;font-weight:800;color:var(--mut)}
+.lanes button{min-height:78px;border:0;border-radius:12px;font-size:19px;font-weight:800;color:#fff}
+.b-ok{background:var(--ok)}.b-mid{background:var(--mid)}.b-bad{background:var(--bad)}.b-groom{background:#2563eb}.b-gray{background:#475569}
+.lanesel,.out3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.lanesel button{min-height:72px;border-radius:12px;border:3px solid var(--line);background:#0b1220;color:var(--tx);font-size:24px;font-weight:900}
+.lanesel button.on{border-color:var(--acc);background:var(--acc);color:#000}
+.out3 button{min-height:80px;border:0;border-radius:12px;font-size:19px;font-weight:800;color:#fff}
+.done{outline:3px solid #fff;opacity:.55}
+.toggle{display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px;border-radius:12px;border:2px solid var(--yu);color:var(--yu);font-weight:800;background:none;width:100%;font-size:18px}
+.toggle.on{background:var(--yu);color:#000}
+input,select,textarea{font:inherit;font-size:18px;background:#0b1220;color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
+.grid9{display:grid;grid-template-columns:64px repeat(3,1fr);gap:6px;align-items:center}
+.grid9 .h{text-align:center;color:var(--mut);font-weight:700;font-size:14px}
+.grid9 input{text-align:center;font-size:24px;font-weight:800;padding:12px 4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{flex:1 0 auto;min-height:52px;padding:0 14px;border-radius:26px;border:2px solid var(--line);background:none;color:var(--tx);font-size:17px;font-weight:700}
+.chips button.on{border-color:var(--acc);background:var(--acc);color:#000}
+.log{font-size:15px}
+.log div{display:flex;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);align-items:center}
+.log .t{color:var(--mut);width:46px;font-size:13px}
+.pill{padding:2px 8px;border-radius:8px;font-size:13px;font-weight:800;color:#fff}
+.stat{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.stat .s{background:#0b1220;border-radius:10px;padding:10px;text-align:center}
+.stat .s .k{color:var(--mut);font-size:13px}.stat .s .n{font-size:34px;font-weight:900}
+.heat{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.heat div{border-radius:10px;padding:10px 4px;font-weight:800;background:#0b1220}
+.mut{color:var(--mut);font-size:14px}
+.toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#fff;color:#000;padding:12px 20px;border-radius:12px;font-weight:800;font-size:18px;display:none;z-index:9}
+.alert{background:#7f1d1d;border-radius:12px;padding:12px;font-size:20px;font-weight:900;text-align:center;margin-bottom:10px}
+dialog{background:var(--card);color:var(--tx);border:0;border-radius:14px;width:92%;max-width:480px}
+dialog::backdrop{background:#000a}
+label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <div class="ses" onclick="openSes()">
+    <span>📍<b id="hVenue"></b></span><span id="hDate"></span><span><b id="hRound"></b></span><span id="hGender"></span><span class="mut" id="hWho"></span>
+    <span class="sync" id="sync">—</span>
+  </div>
+</header>
+
+<main>
+<!-- 試合中 -->
+<section class="pane on" id="p-run">
+  <div class="card">
+    <h2>選手（スタート順）</h2>
+    <div class="num"><button onclick="bump(-1)">−</button><div class="v" id="nextNo">1</div><button onclick="bump(1)">＋</button></div>
+    <div id="who1" style="text-align:center;font-size:22px;font-weight:900;margin-top:6px"></div>
+    <div id="upc" class="mut" style="text-align:center;margin-top:4px"></div>
+    <div class="row" style="margin-top:8px"><button class="big b-gray" style="min-height:48px;font-size:16px" onclick="openSL()">📋 スタートリスト（<span id="slRound"></span>）</button></div>
+    <div style="margin-top:8px"><button class="toggle" id="yuBtn" onclick="toggleYu()">★ この選手は行真</button></div>
+  </div>
+  <div class="card">
+    <h2>滑ったレーン</h2>
+    <div class="lanesel" id="laneSel"><button data-l="1">1番</button><button data-l="2">2番</button><button data-l="3">3番</button></div>
+  </div>
+  <div class="card" id="air1">
+    <h2>1エア 着地</h2>
+    <div class="out3"><button class="b-ok" onclick="rec(1,'ok')">問題なし</button><button class="b-mid" onclick="rec(1,'sink')">沈んだ</button><button class="b-bad" onclick="rec(1,'bury')">埋まった</button></div>
+  </div>
+  <div class="card" id="air2">
+    <h2>2エア 着地 <span class="mut">（押すと次の選手へ）</span></h2>
+    <div class="out3"><button class="b-ok" onclick="rec(2,'ok')">問題なし</button><button class="b-mid" onclick="rec(2,'sink')">沈んだ</button><button class="b-bad" onclick="rec(2,'bury')">埋まった</button></div>
+    <p class="mut" style="margin:8px 0 0">沈んだ＝減速した／埋まった＝大きく減速・転倒。</p>
+    <div class="row" style="margin-top:10px">
+      <button class="big b-gray" style="min-height:52px;font-size:16px" onclick="dnf()">途中棄権・転倒（次へ）</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>着地の整備（スリップ）をしたら押す</h2>
+    <div class="row"><button class="big b-groom" onclick="groom(1)">🧹 1エア着地</button><button class="big b-groom" onclick="groom(2)">🧹 2エア着地</button></div>
+    <p class="mut" style="margin:6px 0 0">埋まり方を数え直す区切りになります。</p>
+  </div>
+  <div class="card">
+    <div class="row"><button class="big b-gray" style="min-height:52px;font-size:16px" onclick="undo()">↶ 直前を取り消す</button>
+    <button class="big b-gray" style="min-height:52px;font-size:16px" onclick="memo()">✎ メモ</button></div>
+  </div>
+  <div class="card"><h2>この端末の直近の記録</h2><div class="log" id="myLog"></div></div>
+</section>
+
+<!-- 測定 -->
+<section class="pane" id="p-meas">
+  <div class="card">
+    <h2>どの着地を測ったか</h2>
+    <div class="chips" data-k="mair" style="margin-bottom:12px"><button class="on">1エア</button><button>2エア</button></div>
+    <h2>着地の深さ（cm）</h2>
+    <div class="grid9">
+      <div></div><div class="h">1番</div><div class="h">2番</div><div class="h">3番</div>
+      <div class="h">頭</div><input inputmode="decimal" id="d_T1"><input inputmode="decimal" id="d_T2"><input inputmode="decimal" id="d_T3">
+      <div class="h">真ん中</div><input inputmode="decimal" id="d_M1"><input inputmode="decimal" id="d_M2"><input inputmode="decimal" id="d_M3">
+      <div class="h">抜け</div><input inputmode="decimal" id="d_B1"><input inputmode="decimal" id="d_B2"><input inputmode="decimal" id="d_B3">
+    </div>
+    <p class="mut" style="margin:8px 0 0">頭＝着地の上端／抜け＝1つ目のコブの手前。時間がなければ「真ん中」の3レーンだけでOK。</p>
+  </div>
+  <div class="card">
+    <h2>測った道具</h2>
+    <div class="chips" data-k="tool"><button>スコップ</button><button>ストック</button><button>プローブ</button></div>
+    <h2 style="margin-top:12px">雪質</h2>
+    <div class="chips" data-k="snow"><button>新雪</button><button>締まり</button><button>シャバ</button><button>アイス</button></div>
+    <h2 style="margin-top:12px">タイミング</h2>
+    <div class="chips" data-k="when"><button>本番前整備後</button><button>途中整備後</button><button>終了後</button></div>
+    <label>気温（℃）</label><input inputmode="decimal" id="m_temp" placeholder="-5">
+    <label>メモ（任意）</label><input id="m_note" placeholder="例：昨夜10cm降雪、日陰">
+  </div>
+  <button class="big b-groom" onclick="saveMeas()">深さを保存</button>
+</section>
+
+<!-- 状況 -->
+<section class="pane" id="p-stat">
+  <div id="alertBox"></div>
+  <div class="card">
+    <div class="stat">
+      <div class="s"><div class="k">最後に記録</div><div class="n" id="sLast">–</div><div class="k">人目</div></div>
+      <div class="s"><div class="k">★行真</div><div class="n" id="sYu" style="font-size:20px;padding:8px 0">–</div></div>
+      <div class="s" style="grid-column:1/3"><div class="k">次の選手</div><div id="sNext" style="font-size:18px;font-weight:800"></div></div>
+    </div>
+  </div>
+  <div class="card" id="st1"></div>
+  <div class="card" id="st2"></div>
+  <div class="card"><h2>このラウンドの記録（新しい順・全員分）</h2><div class="log" id="allLog"></div></div>
+  <p class="mut" style="text-align:center">自動更新 20秒ごと <button onclick="pull()" style="background:none;border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:4px 10px">今すぐ更新</button></p>
+</section>
+</main>
+
+<nav>
+  <button class="on" data-p="run">試合中</button>
+  <button data-p="meas">深さ測定</button>
+  <button data-p="stat">状況</button>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<dialog id="sesDlg">
+  <h3 style="margin-top:0">大会・ラウンド</h3>
+  <label>日付</label><input type="date" id="f_date">
+  <label>会場</label><input id="f_venue" placeholder="Ruka">
+  <label>ラウンド</label>
+  <div class="chips" data-k="round"><button>公式練習</button><button>予選1</button><button>予選2</button><button>決勝1</button><button>決勝2</button><button>デュアル</button></div>
+  <label>種別</label>
+  <div class="chips" data-k="gender"><button>男子</button><button>女子</button></div>
+  <label>あなたの名前（誰が押したか残すため）</label><input id="f_who" placeholder="城 / 舜哉 / 谷口 …">
+  <div class="row" style="margin-top:14px"><button class="big b-groom" onclick="saveSes()">OK</button></div>
+</dialog>
+
+<dialog id="slDlg">
+  <h3 style="margin-top:0">スタートリスト</h3>
+  <label>ラウンド（選ぶとそのラウンドに切り替わります）</label>
+  <div class="chips" data-k="slround"><button>公式練習</button><button>予選1</button><button>予選2</button><button>決勝1</button><button>決勝2</button><button>デュアル</button></div>
+  <label>FISのスタートリストPDFから選手の行をコピーして貼る（1行＝「順番 ビブ （FISコード） 名前 国 …」）</label>
+  <textarea id="slText" rows="9" style="font-size:14px"></textarea>
+  <p class="mut" id="slInfo"></p>
+  <div class="row" style="margin-top:10px"><button class="big b-gray" style="min-height:52px" onclick="$('slDlg').close()">閉じる</button><button class="big b-groom" style="min-height:52px" onclick="saveSL()">保存して全員に共有</button></div>
+</dialog>
+
+<script>
+// ===== 設定：Apps Script のウェブアプリURL（公開後に貼る。空なら端末内だけで動く） =====
+const API = '';
+// ====================================================================
+
+const LS = k => 'l1a_' + k;
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(LS(k))) ?? d } catch (e) { return d } };
+const save = (k, v) => localStorage.setItem(LS(k), JSON.stringify(v));
+const $ = id => document.getElementById(id);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const hm = ts => new Date(ts).toTimeString().slice(0, 5);
+
+let ses = load('ses', { date: today(), venue: 'Ruka', round: '予選1', gender: '男子', who: '' });
+let mine = load('mine', []);      // この端末で作った記録（全部）
+let queue = load('queue', []);    // 未送信
+let remote = [];                  // サーバーから取った記録
+let yu = false;
+const sesKey = () => [ses.date, ses.venue, ses.round, ses.gender].join('|');
+let nextNo = load('next_' + sesKey(), 1);
+
+// ---- chips ----
+document.querySelectorAll('.chips').forEach(c => c.addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  const on = e.target.classList.contains('on');
+  c.querySelectorAll('button').forEach(b => b.classList.remove('on'));
+  if (!on || c.dataset.k === 'round' || c.dataset.k === 'gender' || c.dataset.k === 'mair') e.target.classList.add('on');
+}));
+const chip = k => { const b = document.querySelector(`.chips[data-k=${k}] button.on`); return b ? b.textContent : '' };
+const setChip = (k, v) => document.querySelectorAll(`.chips[data-k=${k}] button`).forEach(b => b.classList.toggle('on', b.textContent === v));
+
+// ---- nav ----
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.p));
+  if (b.dataset.p === 'stat') { pull(); render(); }
+});
+
+// ---- session ----
+function paintHead() {
+  $('hVenue').textContent = ses.venue; $('hDate').textContent = ses.date.slice(5).replace('-', '/');
+  $('hRound').textContent = ses.round; $('hGender').textContent = ses.gender; $('hWho').textContent = ses.who ? '(' + ses.who + ')' : '';
+  $('nextNo').textContent = nextNo;
+}
+function openSes() {
+  $('f_date').value = ses.date; $('f_venue').value = ses.venue; $('f_who').value = ses.who;
+  setChip('round', ses.round); setChip('gender', ses.gender); $('sesDlg').showModal();
+}
+function saveSes() {
+  ses = { date: $('f_date').value || today(), venue: $('f_venue').value.trim() || 'Ruka', round: chip('round') || ses.round, gender: chip('gender') || ses.gender, who: $('f_who').value.trim() };
+  save('ses', ses); SL = parseSL(slText()); nextNo = load('next_' + sesKey(), 1); $('sesDlg').close(); paintHead(); paintSL(); remote = []; pull(); render();
+}
+
+
+// ---- start list ----
+const BUILTIN_SL = { '2026-12-12|予選1|男子': `1 22 WOODS Cooper AUS
+2 12 HARVEY Jackson AUS
+3 21 CORDELL Sam CAN
+4 23 KOLMAKOV Pavel KAZ
+5 8 MICHEL Asher USA
+6 17 AHVENAINEN Akseli FIN
+7 14 MOUILLE Thibaud FRA
+8 16 FUJIMURA Ikkei JPN
+9 29 MOBERG Elis SWE
+10 4 MICKEL Charlie USA
+11 52 BEAULIEU Charles CAN
+12 9 PENTTALA Olli FIN
+13 47 JEANNESSON Mateo GBR
+14 20 STEGFELDT Rasmus SWE
+15 13 VIERELA Severi FIN
+16 11 HIRAYAMA Shota JPN
+17 19 CAVET Benjamin FRA
+18 15 WALCZYK Dylan USA
+19 1 HORISHIMA Ikuma JPN
+20 10 JUNG Daeyoon KOR
+21 3 PAGE Nick USA
+22 49 OKADA Takuma JPN
+23 6 WENDLER Landon USA
+24 5 VIEL Julien CAN
+25 24 DUBUC Joey CAN
+26 46 KAWAOKA Shima JPN
+27 18 SHIMAKAWA Takuya JPN
+28 53 McDONALD Cole USA
+29 7 GRAVENFORS Filip SWE
+30 2 GRAHAM Matt AUS
+31 26 GAY Paul Andrea FRA
+32 41 HOLMGREN Emil SWE
+33 32 KARJALAINEN Rasmus FIN
+34 45 de VILLAUCOURT Arthur FRA
+35 37 CROZET Leo FRA
+36 31 ROBERTS Charlie GER
+37 55 GAJDECKA Marek CZE
+38 34 LOGAN Oliver AUS
+39 42 DROUIN Xavier CAN
+40 44 BOUGIE Jean-Christophe CAN
+41 27 GOODISON Samuel CAN
+42 28 BUZZI Enea SUI
+43 40 PASCARELLA Paolo SUI
+44 48 KAISLA Aleksi FIN
+45 43 LEE Yoonseung KOR
+46 30 KIM Rihu KOR
+47 56 WAERME Karl SWE
+48 54 VERDAGUER FORN Anton ESP
+49 50 VERDAGUER FORN Lucas ESP
+50 36 CONEDERA Martino SUI
+51 33 LANKES Xaver GER
+52 51 YEMELYANOV Maxim KAZ
+53 38 TIAN Di CHN
+54 35 RONKAINEN Matias FIN` };
+function parseSL(t) { const o = {}; (t || '').split('\n').forEach(l => { const m = l.replace(/\t/g, ' ').trim().match(/^(\d+)\s+(\d+)\s+(?:\d{6,8}\s+)?(.+?)\s+([A-Z]{3})\b/); if (m) o[+m[1]] = { bib: m[2], name: m[3], nat: m[4] }; }); return o; }
+const slKey = () => [ses.date, ses.round, ses.gender].join('|');
+function slText(k = slKey()) {
+  const [d, r, g] = k.split('|');
+  const sr = all().filter(x => x.type === 'sl' && x.date === d && x.round === r && x.gender === g && !voided.has(x.id)).pop();
+  return sr ? sr.note : (load('sl_' + k, null) ?? BUILTIN_SL[k] ?? '');
+}
+function openSL() { setChip('slround', ses.round); $('slText').value = slText(); slInfo(); $('slDlg').showModal(); }
+function slInfo() { const o = parseSL($('slText').value), n = Object.keys(o).length, y = Object.keys(o).find(k => isYuName(o[k])); $('slInfo').textContent = n ? `${n}人を読み取り${y ? `・行真は${y}番目` : '・行真が見つかりません'}` : '読み取れた選手：0人'; }
+document.addEventListener('input', e => { if (e.target.id === 'slText') slInfo(); });
+document.querySelector('.chips[data-k=slround]').addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  ses.round = e.target.textContent; save('ses', ses); nextNo = load('next_' + sesKey(), 1); paintHead();
+  $('slText').value = slText(); slInfo(); SL = parseSL(slText()); paintSL(); render();
+});
+function saveSL() {
+  const t = $('slText').value; const n = Object.keys(parseSL(t)).length;
+  if (!n) return toast('選手を読み取れませんでした');
+  save('sl_' + slKey(), t); add({ type: 'sl', note: t }); SL = parseSL(t); paintSL(); $('slDlg').close(); toast(`${ses.round}のスタートリスト ${n}人を保存`);
+}
+let SL = {};
+const isYuName = e => e && /HORISHIMA/i.test(e.name);
+function nm(no) { const e = SL[no]; return e ? `${e.name}（${e.nat}・${e.bib}）` : ''; }
+function yuNo() { return +Object.keys(SL).find(k => isYuName(SL[k])) || 0; }
+function paintSL() {
+  $('slRound').textContent = ses.round + (Object.keys(SL).length ? ' ' + Object.keys(SL).length + '人' : ' 未登録');
+  const e = SL[nextNo];
+  $('who1').innerHTML = e ? `<span style="${isYuName(e) ? 'color:var(--yu)' : ''}">${e.name} <span class="mut">${e.nat} #${e.bib}</span></span>` : (Object.keys(SL).length ? '<span class="mut">リスト外</span>' : '');
+  const y = yuNo();
+  $('upc').innerHTML = y && nextNo < y ? `★行真（${y}番目）まで あと <b style="color:var(--yu);font-size:20px">${y - nextNo}</b> 人` : '';
+  yu = isYuName(e); $('yuBtn').classList.toggle('on', yu);
+}
+
+// ---- records ----
+function add(r) {
+  r = Object.assign({ id: uid(), ts: Date.now(), date: ses.date, venue: ses.venue, round: ses.round, gender: ses.gender, who: ses.who }, r);
+  mine.push(r); queue.push(r); save('mine', mine.slice(-3000)); save('queue', queue); flush(); render(); return r;
+}
+const OUT = { ok: ['問題なし', 'b-ok'], sink: ['沈んだ', 'b-mid'], bury: ['埋まった', 'b-bad'], dnf: ['棄権・転倒', 'b-gray'] };
+let lane = '';
+document.querySelectorAll('#laneSel button').forEach(b => b.onclick = () => { lane = b.dataset.l; paintLane(); });
+function paintLane() { document.querySelectorAll('#laneSel button').forEach(b => b.classList.toggle('on', b.dataset.l === lane)); }
+let doneAir = {};
+function rec(air, out) {
+  if (!lane) { toast('先にレーン（1〜3番）を選んでください'); return; }
+  add({ type: 'run', no: nextNo, lane, air, out, yu: yu ? 1 : 0 });
+  toast(`${nextNo}人目 ${air}エア ${OUT[out][0]}（${lane}番）${yu ? ' ★行真' : ''}`);
+  if (air === 1) { doneAir[1] = 1; $('air1').classList.add('done'); }
+  else nextSkier();
+}
+function dnf() { add({ type: 'run', no: nextNo, lane, air: 0, out: 'dnf', yu: yu ? 1 : 0 }); toast(`${nextNo}人目 棄権・転倒`); nextSkier(); }
+function nextSkier() { lane = ''; paintLane(); doneAir = {}; $('air1').classList.remove('done'); bump(1); window.scrollTo(0, 0); }
+function bump(d) { nextNo = Math.max(1, nextNo + d); save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); }
+function toggleYu() { yu = !yu; $('yuBtn').classList.toggle('on', yu); }
+function groom(air) { if (!confirm(`${air}エア着地の整備（スリップ）を記録しますか？`)) return; add({ type: 'groom', air, no: nextNo }); toast(`🧹 ${air}エア着地 整備を記録`); }
+function memo() { const t = prompt('メモ（気づいたこと）'); if (t) { add({ type: 'memo', no: nextNo, note: t }); toast('メモを記録'); } }
+function undo() {
+  const last = [...mine].reverse().find(r => r.type !== 'void' && r.type !== 'sl' && !isVoided(r.id) && r.date === ses.date && r.round === ses.round && r.gender === ses.gender);
+  if (!last) return toast('取り消す記録がありません');
+  if (!confirm(`取り消しますか？\n${desc(last)}`)) return;
+  add({ type: 'void', target: last.id });
+  if (last.type === 'run') { nextNo = last.no; save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; lane = last.lane; paintLane();
+    if (last.air === 2) { doneAir[1] = 1; $('air1').classList.add('done'); } else { doneAir = {}; $('air1').classList.remove('done'); } }
+  toast('取り消しました');
+}
+const DK = ['T1', 'T2', 'T3', 'M1', 'M2', 'M3', 'B1', 'B2', 'B3'];
+function saveMeas() {
+  const d = {}; let n = 0;
+  DK.forEach(k => { const v = $('d_' + k).value.trim(); if (v !== '') { d[k] = parseFloat(v); n++ } });
+  if (!n) return toast('深さを1つ以上入れてください');
+  const air = chip('mair') === '2エア' ? 2 : 1;
+  add({ type: 'meas', air, depth: d, tool: chip('tool'), snow: chip('snow'), when: chip('when'), temp: $('m_temp').value.trim(), note: $('m_note').value.trim() });
+  DK.forEach(k => $('d_' + k).value = ''); $('m_note').value = '';
+  toast(`${air}エア 深さを保存しました`);
+}
+
+// ---- view ----
+const all = () => { const m = new Map(); remote.concat(mine).forEach(r => m.set(r.id, r)); return [...m.values()].sort((a, b) => a.ts - b.ts) };
+let voided = new Set();
+const isVoided = id => voided.has(id);
+const cur = () => all().filter(r => r.date === ses.date && r.venue === ses.venue && r.round === ses.round && r.gender === ses.gender);
+function desc(r) {
+  const N = (SL[r.no] ? ' ' + SL[r.no].name.split(' ')[0] : '');
+  if (r.type === 'run') return r.out === 'dnf' ? `${r.no}人目${N} 棄権・転倒${r.yu == 1 ? ' ★行真' : ''}` : `${r.no}人目${N} ${r.air}エア ${OUT[r.out][0]}（${r.lane}番）${r.yu == 1 ? ' ★行真' : ''}`;
+  if (r.type === 'groom') return `🧹 ${r.air}エア着地 整備（${r.no - 1}人目の後）`;
+  if (r.type === 'memo') return `✎ ${r.note}`;
+  if (r.type === 'meas') return `📏 ${r.air}エア 深さ ${Object.values(r.depth).join('/')}cm ${r.when || ''}`;
+  return '';
+}
+function line(r) {
+  const c = r.type === 'run' ? OUT[r.out][1] : r.type === 'groom' ? 'b-groom' : 'b-gray';
+  const lab = r.type === 'run' ? OUT[r.out][0] : r.type === 'groom' ? '整備' : r.type === 'meas' ? '測定' : 'メモ';
+  return `<div><span class="t">${hm(r.ts)}</span><span class="pill ${c}">${lab}</span><span style="flex:1${r.yu == 1 ? ';color:var(--yu)' : ''}">${desc(r)}</span><span class="mut">${r.who || ''}</span></div>`;
+}
+function airBlock(air, C, A) {
+  const runs = C.filter(r => r.type === 'run' && r.air === air).sort((a, b) => a.no - b.no || a.ts - b.ts);
+  const g = C.filter(r => r.type === 'groom' && r.air === air).pop();
+  const after = g ? runs.filter(r => r.ts > g.ts) : runs;
+  const l5 = runs.slice(-5), b5 = l5.filter(r => r.out === 'bury').length, m5 = l5.filter(r => r.out === 'sink').length;
+  const first = after.find(r => r.out === 'sink' || r.out === 'bury');
+  const heat = ['1', '2', '3'].map(k => {
+    const m = after.filter(r => r.lane === k && r.out === 'sink').length, b = after.filter(r => r.lane === k && r.out === 'bury').length, n = after.filter(r => r.lane === k).length;
+    const bg = b ? 'var(--bad)' : m ? 'var(--mid)' : '#0b1220';
+    return `<div style="background:${bg}">${k}番<br><span style="font-size:24px">${m + b}/${n}</span><br><span style="font-size:12px">沈${m}・埋${b}</span></div>`;
+  }).join('');
+  const meas = A.filter(r => r.type === 'meas' && r.air === air && !voided.has(r.id) && r.date === ses.date && r.venue === ses.venue).pop();
+  const v = k => meas && meas.depth[k] != null ? meas.depth[k] : '–';
+  const dg = '<div></div><div class="h">1番</div><div class="h">2番</div><div class="h">3番</div>' +
+    [['T', '頭'], ['M', '真ん中'], ['B', '抜け']].map(([r, nm]) => `<div class="h">${nm}</div>` + ['1', '2', '3'].map(c => `<div style="text-align:center;font-size:22px;font-weight:900">${v(r + c)}</div>`).join('')).join('');
+  return { b5, html: `<h2 style="font-size:18px;color:var(--tx)">${air}エア 着地</h2>
+    <div class="stat" style="grid-template-columns:repeat(3,1fr)">
+      <div class="s"><div class="k">整備から</div><div class="n">${after.length}</div><div class="k">${g ? '整備 ' + hm(g.ts) : '整備記録なし'}</div></div>
+      <div class="s"><div class="k">直近5人 沈</div><div class="n" style="color:var(--mid)">${runs.length ? m5 : '–'}</div></div>
+      <div class="s"><div class="k">直近5人 埋</div><div class="n" style="color:var(--bad)">${runs.length ? b5 : '–'}</div></div>
+    </div>
+    <h2 style="margin-top:10px">整備後 レーン別（沈＋埋／滑った人数）</h2><div class="heat">${heat}</div>
+    <p class="mut" style="margin:6px 0">${first ? `整備後、最初に沈んだ/埋まったのは <b>${first.no}人目</b>` : '整備後、沈んだ/埋まったはまだなし'}</p>
+    <h2 style="margin-top:10px">深さ（cm）<span class="mut">${meas ? ` ${hm(meas.ts)} ${meas.when || ''} ${meas.tool || ''} ${meas.snow || ''} ${meas.temp ? meas.temp + '℃' : ''}` : ' 未測定'}</span></h2>
+    <div class="grid9">${dg}</div>` };
+}
+function render() {
+  const A = all(); voided = new Set(A.filter(r => r.type === 'void').map(r => r.target));
+  const C = cur().filter(r => r.type !== 'void' && r.type !== 'sl' && !voided.has(r.id));
+  $('myLog').innerHTML = mine.filter(r => r.type !== 'void' && r.type !== 'sl' && !voided.has(r.id)).slice(-6).reverse().map(line).join('') || '<span class="mut">まだありません</span>';
+  $('allLog').innerHTML = C.slice().reverse().map(line).join('') || '<span class="mut">まだありません</span>';
+  const runs = C.filter(r => r.type === 'run');
+  $('sLast').textContent = runs.length ? Math.max(...runs.map(r => r.no)) : '–';
+  const yr = runs.filter(r => r.yu == 1);
+  $('sYu').innerHTML = yr.length ? yr.map(r => r.out === 'dnf' ? '棄権・転倒' : `${r.air}エア ${OUT[r.out][0]}`).join('<br>') : 'まだ';
+  const last = runs.length ? Math.max(...runs.map(r => r.no)) : 0, y = yuNo();
+  $('sNext').innerHTML = [1, 2, 3].map(i => SL[last + i] ? `${last + i}. ${SL[last + i].name}` : '').filter(Boolean).join('<br>') + (y && last < y ? `<div style="color:var(--yu);margin-top:4px">★行真まであと ${y - last} 人（${y}番目）</div>` : '');
+  const b1 = airBlock(1, C, A), b2 = airBlock(2, C, A);
+  $('st1').innerHTML = b1.html; $('st2').innerHTML = b2.html;
+  const al = [b1.b5 >= 2 ? `1エアで直近5人中${b1.b5}人埋まり` : '', b2.b5 >= 2 ? `2エアで直近5人中${b2.b5}人埋まり` : ''].filter(Boolean);
+  $('alertBox').innerHTML = al.length ? `<div class="alert">⚠ ${al.join('<br>')}</div>` : '';
+}
+function toast(t) { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 1600); }
+
+// ---- sync ----
+function setSync() {
+  const s = $('sync');
+  if (!API) { s.textContent = '端末内のみ'; s.className = 'sync'; return }
+  s.textContent = queue.length ? `未送信 ${queue.length}` : '送信済み'; s.className = 'sync ' + (queue.length ? 'ng' : 'ok');
+}
+let busy = false;
+async function flush() {
+  setSync(); if (!API || busy || !queue.length) return; busy = true;
+  try {
+    const batch = queue.slice(0, 50);
+    const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ rows: batch }) });
+    const j = await res.json();
+    if (j.ok) { const ids = new Set(batch.map(r => r.id)); queue = queue.filter(r => !ids.has(r.id)); save('queue', queue); }
+  } catch (e) { } finally { busy = false; setSync(); if (queue.length && navigator.onLine) setTimeout(flush, 5000); }
+}
+async function pull() {
+  if (!API) return;
+  try {
+    const res = await fetch(API + '?date=' + encodeURIComponent(ses.date));
+    const j = await res.json(); if (j.ok) { remote = j.rows; render(); const t = slText(); if (t !== window._slt) { window._slt = t; SL = parseSL(t); paintSL(); } }
+  } catch (e) { }
+}
+window.addEventListener('online', flush);
+setInterval(() => { flush(); pull(); }, 20000);
+
+SL = parseSL(slText()); paintHead(); paintSL(); render(); setSync(); flush(); pull();
+if (!ses.who) openSes();
+</script>
+</body>
+</html>
