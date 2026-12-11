@@ -41,6 +41,10 @@ button{font-family:inherit;cursor:pointer}
 .out3 button.dim{opacity:.3}
 .out3 button.picked{outline:5px solid #fff;outline-offset:-5px;box-shadow:0 0 0 3px #38bdf8}
 .out3 button{position:relative}.out3 button.picked::after{content:'✓';position:absolute;top:4px;right:8px;font-size:18px}
+.depg button.cur,.snowg button.cur{outline:4px solid #fff;outline-offset:-4px}
+.snowg button{min-height:64px;border-radius:12px;border:2px solid var(--line);background:#0b1220;color:var(--tx);font-size:20px;font-weight:800;position:relative}
+.snowg button.last{border:3px solid #38bdf8;background:#0c4a6e}
+.snowg button.last::after{content:"前回";position:absolute;top:3px;right:8px;font-size:12px;color:#38bdf8}
 .toggle{display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px;border-radius:12px;border:2px solid var(--yu);color:var(--yu);font-weight:800;background:none;width:100%;font-size:18px}
 .toggle.on{background:var(--yu);color:#000}
 input,select,textarea{font:inherit;font-size:18px;background:#0b1220;color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
@@ -130,9 +134,7 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
     <div id="markList2" class="log" style="margin-top:6px"></div>
   </div>
   <div class="card">
-    <h2>雪質</h2>
-    <div class="chips" data-k="snow"><button>新雪</button><button>ザラメ</button><button>塊（大）</button><button>塊（小）</button><button>普通</button></div>
-    <h2 style="margin-top:12px">タイミング</h2>
+    <h2>タイミング</h2>
     <div class="chips" data-k="when"><button>予選前</button><button>決勝1前</button><button>決勝2前</button></div>
     <label>気温（℃）</label><input inputmode="decimal" id="m_temp" placeholder="-5">
     <label>メモ（任意）</label><input id="m_note" placeholder="例：昨夜10cm降雪、日陰">
@@ -186,12 +188,19 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
 
 <dialog id="depDlg">
   <h3 style="margin-top:0" id="depTitle">深さ</h3>
-  <p class="mut" style="margin-top:0">スコップを差して、硬い層に当たったところの目盛</p>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-    <button class="big" style="background:#16a34a" onclick="setDepth(1)">1/3</button>
-    <button class="big" style="background:#ca8a04" onclick="setDepth(2)">2/3</button>
-    <button class="big" style="background:#ea580c" onclick="setDepth(3)">3/3（全部）</button>
-    <button class="big" style="background:#dc2626" onclick="setDepth(4)">3/3より深い</button>
+  <div id="depStep">
+    <p class="mut" style="margin-top:0">① スコップを差して、硬い層に当たったところの目盛</p>
+    <div class="depg" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <button class="big" data-d="1" style="background:#16a34a" onclick="setDepth(1)">1/3</button>
+      <button class="big" data-d="2" style="background:#ca8a04" onclick="setDepth(2)">2/3</button>
+      <button class="big" data-d="3" style="background:#ea580c" onclick="setDepth(3)">3/3（全部）</button>
+      <button class="big" data-d="4" style="background:#dc2626" onclick="setDepth(4)">3/3より深い</button>
+    </div>
+  </div>
+  <div id="snowStep" style="display:none">
+    <p style="margin-top:0;font-weight:800" id="snowDepth"></p>
+    <p class="mut" style="margin-top:0">② この場所の雪質（前回と同じなら <b style="color:#38bdf8">「前回」</b> のボタン）</p>
+    <div class="snowg" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"></div>
   </div>
   <div class="row" style="margin-top:10px"><button class="big b-gray" style="min-height:52px" onclick="cancelMark()">やめる</button><button class="big b-gray" style="min-height:52px;display:none" id="depDel" onclick="delMark()">この×を消す</button></div>
 </dialog>
@@ -442,9 +451,9 @@ function landSVG(marks, interactive) {
   [1, 2].forEach(k => g += `<line x1="0" y1="${top + LH * k / 3}" x2="${W}" y2="${top + LH * k / 3}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="2 4"/>`);
   ['上', '真ん中', '下'].forEach((t, k) => g += `<text x="4" y="${top + LH * (k + .5) / 3 + 4}" font-size="10" fill="#64748b">${t}</text>`);
   (marks || []).forEach((m, i) => {
-    const cx = m.x * W, cy = top + m.y * LH, c = DEP[m.d] ? DEP[m.d][1] : '#0f172a', l = DEP[m.d] ? DEP[m.d][0] : '?';
+    const cx = m.x * W, cy = top + m.y * LH, c = DEP[m.d] ? DEP[m.d][1] : '#0f172a', l = (DEP[m.d] ? DEP[m.d][0] : '?') + (m.s ? ' ' + m.s : ''), lw = [...l].reduce((a, ch) => a + (ch.charCodeAt(0) < 256 ? 6.5 : 11), 0) + 8, bx = Math.min(cx + 9, W - lw - 2);
     g += `<g data-i="${i}"><line x1="${cx - 9}" y1="${cy - 9}" x2="${cx + 9}" y2="${cy + 9}" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/><line x1="${cx + 9}" y1="${cy - 9}" x2="${cx - 9}" y2="${cy + 9}" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/>
-    <rect x="${cx + 9}" y="${cy - 20}" width="${l.length * 7 + 8}" height="15" rx="4" fill="${c}"/><text x="${cx + 13}" y="${cy - 9}" font-size="11" font-weight="800" fill="#fff">${l}</text>
+    <rect x="${bx}" y="${cy - 20}" width="${lw}" height="15" rx="4" fill="${c}"/><text x="${bx + 4}" y="${cy - 9}" font-size="11" font-weight="800" fill="#fff">${l}</text>
     <circle cx="${cx}" cy="${cy}" r="18" fill="transparent"/></g>`;
   });
   return { svg: g + '</svg>', W, H, top, LH };
@@ -464,11 +473,25 @@ function drawOne(air) {
     pend = { lane: String(Math.min(3, Math.floor(X / 100) + 1)), x: +(X / L.W).toFixed(3), y: +((Y - L.top) / L.LH).toFixed(3) };
     editI = -1; marks[air].push(Object.assign({ d: 0 }, pend)); drawOne(air); openDep(pend);
   });
-  $('markList' + air).innerHTML = marks[air].map(m => `<div><span class="pill" style="background:${DEP[m.d] ? DEP[m.d][1] : '#475569'}">${DEP[m.d] ? DEP[m.d][0] : '?'}</span><span>${m.lane}番 ・ ${ZN[ZONE(m.y)]}</span></div>`).join('');
+  $('markList' + air).innerHTML = marks[air].map(m => `<div><span class="pill" style="background:${DEP[m.d] ? DEP[m.d][1] : '#475569'}">${DEP[m.d] ? DEP[m.d][0] : '?'}</span><span>${m.lane}番 ・ ${ZN[ZONE(m.y)]}${m.s ? ' ・ ' + m.s : ' ・ <span style="color:#f59e0b">雪質なし</span>'}</span></div>`).join('');
 }
-function openDep(m) { $('depTitle').textContent = `${curAir}エア ${m.lane}番 ・ ${ZN[ZONE(m.y)]} の深さ`; $('depDel').style.display = editI >= 0 ? '' : 'none'; $('depDlg').showModal(); }
-function setDepth(d) { const M = marks[curAir]; if (editI >= 0) M[editI].d = d; else M[M.length - 1].d = d; $('depDlg').close(); drawOne(curAir); }
-function cancelMark() { if (editI < 0 && pend) marks[curAir].pop(); $('depDlg').close(); drawOne(curAir); }
+const SNOWS = ['新雪', 'ザラメ', '塊（大）', '塊（小）', '普通'];
+const curMark = () => { const M = marks[curAir]; return editI >= 0 ? M[editI] : M[M.length - 1]; };
+function openDep(m) {
+  $('depTitle').textContent = `${curAir}エア ${m.lane}番 ・ ${ZN[ZONE(m.y)]}`; $('depDel').style.display = editI >= 0 ? '' : 'none';
+  $('depStep').style.display = ''; $('snowStep').style.display = 'none';
+  document.querySelectorAll('.depg button').forEach(b => b.classList.toggle('cur', editI >= 0 && +b.dataset.d === m.d));
+  $('depDlg').showModal();
+}
+function showSnow() {
+  const m = curMark(), last = load('lastSnow', '');
+  $('snowDepth').innerHTML = `深さ <span class="pill" style="background:${DEP[m.d][1]}">${DEP[m.d][0]}</span>`;
+  document.querySelector('.snowg').innerHTML = SNOWS.map(x => `<button class="${x === last ? 'last' : ''} ${editI >= 0 && x === m.s ? 'cur' : ''}" onclick="setSnow('${x}')">${x}</button>`).join('');
+  $('depStep').style.display = 'none'; $('snowStep').style.display = '';
+}
+function setSnow(x) { curMark().s = x; save('lastSnow', x); $('depDlg').close(); drawOne(curAir); }
+function setDepth(d) { curMark().d = d; drawOne(curAir); showSnow(); }
+function cancelMark() { const m = curMark(); if (editI < 0 && pend && !(m && m.d)) marks[curAir].pop(); $('depDlg').close(); drawOne(curAir); }
 function delMark() { if (editI >= 0) marks[curAir].splice(editI, 1); $('depDlg').close(); drawOne(curAir); }
 const marksOf = r => r.marks || (r.target && r.target[0] === '[' ? (() => { try { return JSON.parse(r.target) } catch (e) { return [] } })() : []);
 
@@ -541,7 +564,7 @@ function undo() {
 function saveMeas() {
   const n = [1, 2].map(a => marks[a].filter(m => m.d).length);
   if (!n[0] && !n[1]) return toast('着地をタップして深さを1つ以上入れてください');
-  const common = { tool: 'スコップ', snow: chip('snow'), when: chip('when'), temp: $('m_temp').value.trim(), note: $('m_note').value.trim() };
+  const common = { tool: 'スコップ', snow: '', when: chip('when'), temp: $('m_temp').value.trim(), note: $('m_note').value.trim() };
   [1, 2].forEach(air => {
     const ms = marks[air].filter(m => m.d); if (!ms.length) return;
     const depth = {};  // 表計算用：レーン×上/真ん中/下 ごとの最大目盛（1〜4＝1/3〜3/3超）
