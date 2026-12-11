@@ -407,7 +407,7 @@ document.addEventListener('change', async e => {
 // ---- 着地の図（写真をもとにした簡易図） ----
 const DEP = { 1: ['1/3', '#16a34a'], 2: ['2/3', '#ca8a04'], 3: ['3/3', '#ea580c'], 4: ['3/3超', '#dc2626'] };
 const ZONE = y => y < 0.3333 ? 'T' : y < 0.6667 ? 'M' : 'B';
-const ZN = { T: '頭', M: '真ん中', B: '抜け' };
+const ZN = { T: '上', M: '真ん中', B: '下' };
 let svgN = 0;
 function landSVG(marks, interactive) {
   const q = 's' + (++svgN);
@@ -425,7 +425,7 @@ function landSVG(marks, interactive) {
     if (i) g += `<line x1="${x}" y1="${top}" x2="${x}" y2="${H - 6}" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6 5"/>`;
   }
   [1, 2].forEach(k => g += `<line x1="0" y1="${top + LH * k / 3}" x2="${W}" y2="${top + LH * k / 3}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="2 4"/>`);
-  ['頭', '真ん中', '抜け'].forEach((t, k) => g += `<text x="4" y="${top + LH * (k + .5) / 3 + 4}" font-size="10" fill="#64748b">${t}</text>`);
+  ['上', '真ん中', '下'].forEach((t, k) => g += `<text x="4" y="${top + LH * (k + .5) / 3 + 4}" font-size="10" fill="#64748b">${t}</text>`);
   (marks || []).forEach((m, i) => {
     const cx = m.x * W, cy = top + m.y * LH, c = DEP[m.d] ? DEP[m.d][1] : '#0f172a', l = DEP[m.d] ? DEP[m.d][0] : '?';
     g += `<g data-i="${i}"><line x1="${cx - 9}" y1="${cy - 9}" x2="${cx + 9}" y2="${cy + 9}" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/><line x1="${cx + 9}" y1="${cy - 9}" x2="${cx - 9}" y2="${cy + 9}" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/>
@@ -489,7 +489,7 @@ function undo() {
 function saveMeas() {
   const ms = marks.filter(m => m.d);
   if (!ms.length) return toast('着地をタップして深さを1つ以上入れてください');
-  const depth = {};  // 表計算用：レーン×頭/真ん中/抜け ごとの最大目盛（1〜4＝1/3〜3/3超）
+  const depth = {};  // 表計算用：レーン×上/真ん中/下 ごとの最大目盛（1〜4＝1/3〜3/3超）
   ms.forEach(m => { const k = ZONE(m.y) + m.lane; depth[k] = Math.max(depth[k] || 0, m.d); });
   const air = chip('mair') === '2エア' ? 2 : 1;
   add({ type: 'meas', air, marks: ms, target: JSON.stringify(ms), depth, tool: chip('tool'), snow: chip('snow'), when: chip('when'), temp: $('m_temp').value.trim(), note: $('m_note').value.trim() });
