@@ -113,20 +113,22 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
 <!-- 測定 -->
 <section class="pane" id="p-meas">
   <div class="card">
-    <h2>どの着地を測ったか</h2>
-    <div class="chips" data-k="mair" style="margin-bottom:12px"><button class="on">1エア</button><button>2エア</button></div>
     <h2>測った場所をタップ → スコップの目盛を選ぶ</h2>
-    <div id="landWrap" style="position:relative"></div>
-    <p class="mut" style="margin:8px 0 0">上がエア台（1番・2番・3番）、下が着地です。×をタップすると直す・消すができます。</p>
-    <div id="markList" class="log" style="margin-top:6px"></div>
+    <p class="mut" style="margin:0 0 8px">上がエア台（1番・2番・3番）、下が着地です。×をタップすると直す・消すができます。</p>
+    <h2 style="color:var(--tx);font-size:18px">1エア 着地</h2>
+    <div id="landWrap1" style="position:relative"></div>
+    <div id="markList1" class="log" style="margin-top:6px"></div>
   </div>
   <div class="card">
-    <h2>測った道具</h2>
-    <div class="chips" data-k="tool"><button class="on">スコップ</button><button>ストック</button><button>プローブ</button></div>
-    <h2 style="margin-top:12px">雪質</h2>
-    <div class="chips" data-k="snow"><button>新雪</button><button>締まり</button><button>シャバ</button><button>アイス</button></div>
+    <h2 style="color:var(--tx);font-size:18px">2エア 着地</h2>
+    <div id="landWrap2" style="position:relative"></div>
+    <div id="markList2" class="log" style="margin-top:6px"></div>
+  </div>
+  <div class="card">
+    <h2>雪質</h2>
+    <div class="chips" data-k="snow"><button>新雪</button><button>ザラメ</button><button>塊（大）</button><button>塊（小）</button><button>普通</button></div>
     <h2 style="margin-top:12px">タイミング</h2>
-    <div class="chips" data-k="when"><button>本番前整備後</button><button>途中整備後</button><button>終了後</button></div>
+    <div class="chips" data-k="when"><button>予選前</button><button>決勝1前</button><button>決勝2前</button></div>
     <label>気温（℃）</label><input inputmode="decimal" id="m_temp" placeholder="-5">
     <label>メモ（任意）</label><input id="m_note" placeholder="例：昨夜10cm降雪、日陰">
   </div>
@@ -412,7 +414,7 @@ let svgN = 0;
 function landSVG(marks, interactive) {
   const q = 's' + (++svgN);
   const W = 300, H = 330, top = 54, LH = H - top - 6;
-  let g = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block;border-radius:12px;${interactive ? 'touch-action:manipulation;cursor:crosshair' : ''}" ${interactive ? 'id="landSvg"' : ''}>
+  let g = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block;border-radius:12px;${interactive ? 'touch-action:manipulation;cursor:crosshair' : ''}">
   <defs><linearGradient id="snow${q}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8edf3"/><stop offset="1" stop-color="#c9d3de"/></linearGradient>
   <pattern id="cord${q}" width="8" height="7" patternUnits="userSpaceOnUse"><path d="M0 3.5 Q2 2.2 4 3.5 T8 3.5" stroke="#aab6c4" stroke-width="1.1" fill="none" opacity=".75"/></pattern>
   <linearGradient id="kick${q}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a96a6"/><stop offset="1" stop-color="#5b6676"/></linearGradient></defs>
@@ -434,24 +436,27 @@ function landSVG(marks, interactive) {
   });
   return { svg: g + '</svg>', W, H, top, LH };
 }
-let marks = [], editI = -1, pend = null;
-function drawLand() {
-  const L = landSVG(marks, true); $('landWrap').innerHTML = L.svg;
-  $('landSvg').addEventListener('click', e => {
-    const svg = $('landSvg'), r = svg.getBoundingClientRect();
+let marks = { 1: [], 2: [] }, editI = -1, pend = null, curAir = 1;
+function drawLand() { [1, 2].forEach(drawOne); }
+function drawOne(air) {
+  const L = landSVG(marks[air], true), w = $('landWrap' + air); w.innerHTML = L.svg;
+  const svg = w.querySelector('svg');
+  svg.addEventListener('click', e => {
+    curAir = air;
+    const r = svg.getBoundingClientRect();
     const X = (e.clientX - r.left) / r.width * L.W, Y = (e.clientY - r.top) / r.height * L.H;
     const hit = e.target.closest('g[data-i]');
-    if (hit) { editI = +hit.dataset.i; pend = null; openDep(marks[editI]); return; }
+    if (hit) { editI = +hit.dataset.i; pend = null; openDep(marks[air][editI]); return; }
     if (Y < L.top) return toast('着地の部分をタップしてください');
     pend = { lane: String(Math.min(3, Math.floor(X / 100) + 1)), x: +(X / L.W).toFixed(3), y: +((Y - L.top) / L.LH).toFixed(3) };
-    editI = -1; marks.push(Object.assign({ d: 0 }, pend)); drawLand(); openDep(pend);
+    editI = -1; marks[air].push(Object.assign({ d: 0 }, pend)); drawOne(air); openDep(pend);
   });
-  $('markList').innerHTML = marks.map(m => `<div><span class="pill" style="background:${DEP[m.d] ? DEP[m.d][1] : '#475569'}">${DEP[m.d] ? DEP[m.d][0] : '?'}</span><span>${m.lane}番 ・ ${ZN[ZONE(m.y)]}</span></div>`).join('');
+  $('markList' + air).innerHTML = marks[air].map(m => `<div><span class="pill" style="background:${DEP[m.d] ? DEP[m.d][1] : '#475569'}">${DEP[m.d] ? DEP[m.d][0] : '?'}</span><span>${m.lane}番 ・ ${ZN[ZONE(m.y)]}</span></div>`).join('');
 }
-function openDep(m) { $('depTitle').textContent = `${m.lane}番 ・ ${ZN[ZONE(m.y)]} の深さ`; $('depDel').style.display = editI >= 0 ? '' : 'none'; $('depDlg').showModal(); }
-function setDepth(d) { if (editI >= 0) marks[editI].d = d; else marks[marks.length - 1].d = d; $('depDlg').close(); drawLand(); }
-function cancelMark() { if (editI < 0 && pend) marks.pop(); $('depDlg').close(); drawLand(); }
-function delMark() { if (editI >= 0) marks.splice(editI, 1); $('depDlg').close(); drawLand(); }
+function openDep(m) { $('depTitle').textContent = `${curAir}エア ${m.lane}番 ・ ${ZN[ZONE(m.y)]} の深さ`; $('depDel').style.display = editI >= 0 ? '' : 'none'; $('depDlg').showModal(); }
+function setDepth(d) { const M = marks[curAir]; if (editI >= 0) M[editI].d = d; else M[M.length - 1].d = d; $('depDlg').close(); drawOne(curAir); }
+function cancelMark() { if (editI < 0 && pend) marks[curAir].pop(); $('depDlg').close(); drawOne(curAir); }
+function delMark() { if (editI >= 0) marks[curAir].splice(editI, 1); $('depDlg').close(); drawOne(curAir); }
 const marksOf = r => r.marks || (r.target && r.target[0] === '[' ? (() => { try { return JSON.parse(r.target) } catch (e) { return [] } })() : []);
 
 // ---- records ----
@@ -487,14 +492,17 @@ function undo() {
   toast('取り消しました');
 }
 function saveMeas() {
-  const ms = marks.filter(m => m.d);
-  if (!ms.length) return toast('着地をタップして深さを1つ以上入れてください');
-  const depth = {};  // 表計算用：レーン×上/真ん中/下 ごとの最大目盛（1〜4＝1/3〜3/3超）
-  ms.forEach(m => { const k = ZONE(m.y) + m.lane; depth[k] = Math.max(depth[k] || 0, m.d); });
-  const air = chip('mair') === '2エア' ? 2 : 1;
-  add({ type: 'meas', air, marks: ms, target: JSON.stringify(ms), depth, tool: chip('tool'), snow: chip('snow'), when: chip('when'), temp: $('m_temp').value.trim(), note: $('m_note').value.trim() });
-  marks = []; drawLand(); $('m_note').value = '';
-  toast(`${air}エア 深さ${ms.length}か所を保存しました`);
+  const n = [1, 2].map(a => marks[a].filter(m => m.d).length);
+  if (!n[0] && !n[1]) return toast('着地をタップして深さを1つ以上入れてください');
+  const common = { tool: 'スコップ', snow: chip('snow'), when: chip('when'), temp: $('m_temp').value.trim(), note: $('m_note').value.trim() };
+  [1, 2].forEach(air => {
+    const ms = marks[air].filter(m => m.d); if (!ms.length) return;
+    const depth = {};  // 表計算用：レーン×上/真ん中/下 ごとの最大目盛（1〜4＝1/3〜3/3超）
+    ms.forEach(m => { const k = ZONE(m.y) + m.lane; depth[k] = Math.max(depth[k] || 0, m.d); });
+    add(Object.assign({ type: 'meas', air, marks: ms, target: JSON.stringify(ms), depth }, common));
+  });
+  marks = { 1: [], 2: [] }; drawLand(); $('m_note').value = '';
+  toast(`深さを保存しました（1エア${n[0]}か所・2エア${n[1]}か所）`);
 }
 
 // ---- view ----
@@ -536,7 +544,7 @@ function airBlock(air, C, A) {
     </div>
     <h2 style="margin-top:10px">整備後 レーン別（詰＋埋／滑った人数）</h2><div class="heat">${heat}</div>
     <p class="mut" style="margin:6px 0">${first ? `整備後、最初に詰まった/埋まったのは <b>${first.no}人目</b>` : '整備後、詰まった/埋まったはまだなし'}</p>
-    <h2 style="margin-top:10px">深さ（スコップ目盛）<span class="mut">${meas ? ` ${hm(meas.ts)} ${meas.when || ''} ${meas.tool || ''} ${meas.snow || ''} ${meas.temp ? meas.temp + '℃' : ''}` : ' 未測定'}</span></h2>
+    <h2 style="margin-top:10px">深さ（スコップ目盛）<span class="mut">${meas ? ` ${hm(meas.ts)} ${meas.when || ''} ${meas.snow || ''} ${meas.temp ? meas.temp + '℃' : ''}` : ' 未測定'}</span></h2>
     ${dg}` };
 }
 function render() {
