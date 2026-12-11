@@ -174,6 +174,13 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
   <div class="row" style="margin-top:14px"><button class="big b-groom" onclick="saveSes()">OK</button></div>
 </dialog>
 
+<dialog id="phDlg" style="background:#f59e0b;color:#000">
+  <div style="font-size:64px;text-align:center">📷</div>
+  <div id="phMsg" style="font-size:26px;font-weight:900;text-align:center;line-height:1.4"></div>
+  <p style="text-align:center;font-weight:700">着地の写真を撮ってください</p>
+  <div class="row" style="margin-top:12px"><button class="big" style="background:#334155" onclick="$('phDlg').close()">あとで</button><button class="big" style="background:#000" onclick="photoDone()">撮った</button></div>
+</dialog>
+
 <dialog id="depDlg">
   <h3 style="margin-top:0" id="depTitle">深さ</h3>
   <p class="mut" style="margin-top:0">スコップを差して、硬い層に当たったところの目盛</p>
@@ -480,13 +487,23 @@ function rec(air, out) {
 }
 function pick1(o) { document.querySelectorAll('#air1 button').forEach(b => { b.classList.toggle('picked', !!o && b.dataset.o === o); b.classList.toggle('dim', !!o && b.dataset.o !== o); }); }
 function dnf() { add({ type: 'run', no: nextNo, lane, air: 0, out: 'dnf', yu: yu ? 1 : 0 }); toast(`${nextNo}人目 棄権・転倒`); nextSkier(); }
-function nextSkier() { lane = ''; paintLane(); doneAir = {}; pick1(''); bump(1); window.scrollTo(0, 0); }
+let phLane = '', phN = 0;
+function checkPhoto(L) {
+  if (!L) return;
+  const nos = new Set(cur().filter(r => r.type === 'run' && r.lane === L && !voided.has(r.id)).map(r => r.no));
+  const n = nos.size, key = 'ph_' + sesKey() + '|' + L + '|' + n;
+  if (!n || n % 3 || load(key, 0)) return;
+  save(key, 1); phLane = L; phN = n;
+  $('phMsg').innerHTML = `${L}番レーン<br>${n}人 通過`; $('phDlg').showModal();
+}
+function photoDone() { add({ type: 'photo', lane: phLane, no: nextNo, note: `${phLane}番レーン ${phN}人通過後` }); $('phDlg').close(); toast('📷 写真を記録'); }
+function nextSkier() { checkPhoto(lane); lane = ''; paintLane(); doneAir = {}; pick1(''); bump(1); window.scrollTo(0, 0); }
 function bump(d) { nextNo = Math.max(1, nextNo + d); save('next_' + sesKey(), nextNo); $('nextNo').textContent = nextNo; paintSL(); }
 function toggleYu() { yu = !yu; $('yuBtn').classList.toggle('on', yu); }
 function groom(air) { if (!confirm(`${air}エア着地の整備（スリップ）を記録しますか？`)) return; add({ type: 'groom', air, no: nextNo }); toast(`🧹 ${air}エア着地 整備を記録`); }
 function memo() { const t = prompt('メモ（気づいたこと）'); if (t) { add({ type: 'memo', no: nextNo, note: t }); toast('メモを記録'); } }
 function undo() {
-  const last = [...mine].reverse().find(r => r.type !== 'void' && r.type !== 'sl' && !isVoided(r.id) && r.date === ses.date && r.round === ses.round && r.gender === ses.gender);
+  const last = [...mine].reverse().find(r => r.type !== 'void' && r.type !== 'sl' && r.type !== 'photo' && !isVoided(r.id) && r.date === ses.date && r.round === ses.round && r.gender === ses.gender);
   if (!last) return toast('取り消す記録がありません');
   if (!confirm(`取り消しますか？\n${desc(last)}`)) return;
   add({ type: 'void', target: last.id });
@@ -518,12 +535,13 @@ function desc(r) {
   if (r.type === 'run') return r.out === 'dnf' ? `${r.no}人目${N} 棄権・転倒${r.yu == 1 ? ' ★行真' : ''}` : `${r.no}人目${N} ${r.air}エア ${OUT[r.out][0]}（${r.lane}番）${r.yu == 1 ? ' ★行真' : ''}`;
   if (r.type === 'groom') return `🧹 ${r.air}エア着地 整備（${r.no - 1}人目の後）`;
   if (r.type === 'memo') return `✎ ${r.note}`;
+  if (r.type === 'photo') return `📷 写真 ${r.note}`;
   if (r.type === 'meas') return `📏 ${r.air}エア 深さ ${marksOf(r).length}か所 ${r.when || ''}`;
   return '';
 }
 function line(r) {
   const c = r.type === 'run' ? OUT[r.out][1] : r.type === 'groom' ? 'b-groom' : 'b-gray';
-  const lab = r.type === 'run' ? OUT[r.out][0] : r.type === 'groom' ? '整備' : r.type === 'meas' ? '測定' : 'メモ';
+  const lab = r.type === 'run' ? OUT[r.out][0] : r.type === 'groom' ? '整備' : r.type === 'meas' ? '測定' : r.type === 'photo' ? '写真' : 'メモ';
   return `<div><span class="t">${hm(r.ts)}</span><span class="pill ${c}">${lab}</span><span style="flex:1${r.yu == 1 ? ';color:var(--yu)' : ''}">${desc(r)}</span><span class="mut">${r.who || ''}</span></div>`;
 }
 function airBlock(air, C, A) {
