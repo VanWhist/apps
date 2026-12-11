@@ -69,14 +69,26 @@ input,select,textarea{font:inherit;font-size:18px;background:#0b1220;color:var(-
 dialog{background:var(--card);color:var(--tx);border:0;border-radius:14px;width:92%;max-width:480px}
 dialog::backdrop{background:#000a}
 label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
+.gear{font:inherit;font-size:14px;font-weight:800;padding:6px 10px;border-radius:10px;border:1px solid var(--acc);background:none;color:var(--acc)}
+.qround{display:flex;gap:6px;margin-top:6px;overflow-x:auto}
+.qround button{flex:1 0 auto;min-height:36px;padding:0 10px;border-radius:18px;border:1px solid var(--line);background:none;color:var(--mut);font:inherit;font-size:14px;font-weight:700}
+.qround button.on{background:var(--acc);border-color:var(--acc);color:#000}
+.testbar{background:#facc15;color:#000;font-weight:900;text-align:center;border-radius:8px;padding:4px;margin-bottom:6px;font-size:14px}
+body.test header{background:#3b2f05}
+.days{display:flex;flex-wrap:wrap;gap:6px}.days button{flex:1 0 40%;min-height:52px;border-radius:12px;border:2px solid var(--line);background:none;color:var(--tx);font:inherit;font-size:16px;font-weight:700;line-height:1.2}
+.days button.on{border-color:var(--acc);background:var(--acc);color:#000}
+.chips.sub button{min-height:40px;font-size:15px;color:var(--mut)}
 </style>
 </head>
 <body>
 <header>
+  <div id="testBar" class="testbar" style="display:none">🧪 テスト中（本番の記録には入りません）</div>
   <div class="ses" onclick="openSes()">
     <span>📍<b id="hVenue"></b></span><span id="hDate"></span><span><b id="hRound"></b></span><span id="hGender"></span><span class="mut" id="hWho"></span>
     <span class="sync" id="sync">—</span>
+    <button class="gear" onclick="event.stopPropagation();openSes()">⚙ 大会変更</button>
   </div>
+  <div class="qround" id="qRound"></div>
 </header>
 
 <main>
@@ -181,16 +193,24 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
 
 <dialog id="sesDlg">
   <h3 style="margin-top:0">大会・ラウンド</h3>
-  <label>日付</label><input type="date" id="f_date">
-  <label>会場</label><input id="f_venue" placeholder="Ruka">
+  <label>大会（2026-27 W杯）</label>
+  <select id="f_ev" onchange="pickEv()"></select>
+  <div id="evDays" class="days" style="margin-top:6px"></div>
+  <div id="manual" style="display:none">
+    <label>日付</label><input type="date" id="f_date">
+    <label>会場</label><input id="f_venue" placeholder="会場名">
+  </div>
+  <div class="mut" id="evNote" style="margin-top:4px"></div>
   <label>ラウンド</label>
-  <div class="chips" data-k="round"><button>公式練習</button><button>予選1</button><button>予選2</button><button>決勝1</button><button>決勝2</button><button>デュアル</button></div>
+  <div class="chips" data-k="round"><button>予選1</button><button>決勝1</button></div>
+  <div class="chips sub" data-k="round" style="margin-top:6px"><button>予選2</button><button>決勝2</button><button>デュアル</button><button>公式練習</button></div>
   <label>種別</label>
   <div class="chips" data-k="gender"><button>男子</button><button>女子</button></div>
   <label>レーン数（エア台の数）</label>
   <div class="chips" data-k="lanes"><button>2</button><button>3</button><button>4</button><button>5</button></div>
   <label>あなたの名前（誰が押したか残すため）</label><input id="f_who" placeholder="城 / 舜哉 / 谷口 …">
   <div class="row" style="margin-top:14px"><button class="big b-groom" onclick="saveSes()">OK</button></div>
+  <div style="margin-top:14px;text-align:center"><a id="modeLink" style="color:var(--mut);font-size:14px"></a></div>
 </dialog>
 
 <dialog id="phDlg" style="background:#f59e0b;color:#000">
@@ -222,7 +242,7 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
 <dialog id="slDlg">
   <h3 style="margin-top:0">スタートリスト</h3>
   <label>ラウンド（選ぶとそのラウンドに切り替わります）</label>
-  <div class="chips" data-k="slround"><button>公式練習</button><button>予選1</button><button>予選2</button><button>決勝1</button><button>決勝2</button><button>デュアル</button></div>
+  <div class="chips" data-k="slround"><button>予選1</button><button>決勝1</button><button>予選2</button><button>決勝2</button></div>
   <input type="file" id="slFile" accept="application/pdf,.pdf" style="display:none">
   <button class="big b-groom" style="min-height:60px;margin-top:10px" onclick="$('slFile').click()">📄 スタートリストのPDFを選ぶ</button>
   <p class="mut" id="slPdfMsg" style="margin:6px 0 0"></p>
@@ -237,7 +257,12 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
 const API = 'https://script.google.com/macros/s/AKfycbzQIcjeC1LlfOt4xp1p7ySsz7A9JZBvE9KWW-5ujb_8q4sqkK5InjI7YVKW0Ip7PCKt/exec';
 // ====================================================================
 
-const LS = k => 'l1a_' + k;
+const TEST = new URLSearchParams(location.search).has('test');
+const TP = 'TEST・';
+const isTestRow = r => String(r.venue || '').startsWith('TEST');
+const modeOK = r => isTestRow(r) === TEST;
+const dispV = v => String(v || '').replace(/^TEST・?/, '');
+const LS = k => (TEST ? 'l1t_' : 'l1a_') + k;
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(LS(k))) ?? d } catch (e) { return d } };
 const save = (k, v) => localStorage.setItem(LS(k), JSON.stringify(v));
 const $ = id => document.getElementById(id);
@@ -245,7 +270,22 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const hm = ts => new Date(ts).toTimeString().slice(0, 5);
 
-let ses = load('ses', { date: today(), venue: 'Ruka', round: '予選1', gender: '男子', who: '' });
+let ses = load('ses', null);
+if (!ses) { // テスト用は本番の設定をコピーして始める
+  let p = null; if (TEST) try { p = JSON.parse(localStorage.getItem('l1a_ses')); } catch (e) { }
+  ses = p ? Object.assign({}, p, { venue: TP + dispV(p.venue) }) : { date: today(), venue: (TEST ? TP : '') + 'Ruka', round: '予選1', gender: '男子', who: '' };
+}
+
+// ---- 2026-27 FIS モーグルW杯（FIS Calendar & Results 2026/12/11確認。中止のAlmatyは除外） ----
+const EVENTS = [
+  { v: 'Ruka', n: 'ルカ（FIN）', lanes: 3, days: [['2026-12-12', 'モーグル', '予選1']] },
+  { v: 'Val St-Come', n: 'ヴァル・サン・コーム（CAN）', lanes: 4, days: [['2027-01-15', 'モーグル', '予選1'], ['2027-01-16', 'デュアル', 'デュアル']] },
+  { v: 'Waterville Valley', n: 'ウォータービルバレー（USA）', days: [['2027-01-21', '予選会(QUA)', '予選1'], ['2027-01-22', 'モーグル', '予選1'], ['2027-01-23', 'デュアル', 'デュアル']] },
+  { v: 'Deer Valley', n: 'ディアバレー（USA）', days: [['2027-01-28', 'モーグル', '予選1'], ['2027-01-30', 'デュアル', 'デュアル']] },
+  { v: 'Shahdag', n: 'シャーダグ（AZE）', days: [['2027-03-06', 'モーグル', '予選1'], ['2027-03-07', 'デュアル', 'デュアル']] },
+];
+const WD = '日月火水木金土';
+const fmtDay = d => { const t = new Date(d + 'T12:00:00'); return `${t.getMonth() + 1}/${t.getDate()}(${WD[t.getDay()]})`; };
 let mine = load('mine', []);      // この端末で作った記録（全部）
 let queue = load('queue', []);    // 未送信
 let remote = [];                  // サーバーから取った記録
@@ -257,7 +297,7 @@ let nextNo = load('next_' + sesKey(), 1);
 document.querySelectorAll('.chips').forEach(c => c.addEventListener('click', e => {
   if (e.target.tagName !== 'BUTTON') return;
   const on = e.target.classList.contains('on');
-  c.querySelectorAll('button').forEach(b => b.classList.remove('on'));
+  document.querySelectorAll(`.chips[data-k=${c.dataset.k}] button`).forEach(b => b.classList.remove('on'));
   if (!on || c.dataset.k === 'round' || c.dataset.k === 'gender' || c.dataset.k === 'lanes' || c.dataset.k === 'mair') e.target.classList.add('on');
 }));
 const chip = k => { const b = document.querySelector(`.chips[data-k=${k}] button.on`); return b ? b.textContent : '' };
@@ -273,16 +313,43 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 
 // ---- session ----
 function paintHead() {
-  $('hVenue').textContent = ses.venue; $('hDate').textContent = ses.date.slice(5).replace('-', '/');
+  $('hVenue').textContent = dispV(ses.venue);
+  $('qRound').innerHTML = ['予選1', '決勝1', '予選2', '決勝2', 'デュアル'].map(r => `<button class="${r === ses.round ? 'on' : ''}" onclick="quickRound('${r}')">${r}</button>`).join(''); $('hDate').textContent = ses.date.slice(5).replace('-', '/');
   $('hRound').textContent = ses.round; $('hGender').textContent = ses.gender + ' ' + NL() + 'レーン'; $('hWho').textContent = ses.who ? '(' + ses.who + ')' : '';
   $('nextNo').textContent = nextNo;
 }
+let evSel = null;
 function openSes() {
-  $('f_date').value = ses.date; $('f_venue').value = ses.venue; $('f_who').value = ses.who;
-  setChip('round', ses.round); setChip('gender', ses.gender); setChip('lanes', String(ses.lanes || 3)); $('sesDlg').showModal();
+  $('f_date').value = ses.date; $('f_venue').value = dispV(ses.venue); $('f_who').value = ses.who;
+  const i = EVENTS.findIndex(e => e.v === dispV(ses.venue));
+  $('f_ev').innerHTML = EVENTS.map((e, k) => `<option value="${k}">${e.n}　${fmtDay(e.days[0][0])}〜</option>`).join('') + '<option value="x">その他（手入力）</option>';
+  $('f_ev').value = i >= 0 ? String(i) : 'x';
+  setChip('round', ses.round); setChip('gender', ses.gender); setChip('lanes', String(ses.lanes || 3));
+  pickEv(true);
+  $('modeLink').textContent = TEST ? '← 本番に戻る' : '🧪 テスト用で試す（本番の記録に入らない）';
+  $('modeLink').href = location.pathname + (TEST ? '' : '?test=1');
+  $('sesDlg').showModal();
+}
+function pickEv(keep) {
+  const x = $('f_ev').value, man = x === 'x';
+  $('manual').style.display = man ? '' : 'none'; $('evDays').innerHTML = ''; $('evNote').textContent = '';
+  if (man) { evSel = null; return; }
+  const e = EVENTS[+x]; evSel = e;
+  if (!keep && e.lanes) setChip('lanes', String(e.lanes));
+  let d = keep && e.days.some(y => y[0] === ses.date) ? ses.date : (e.days.find(y => y[0] >= today()) || e.days[0])[0];
+  const draw = () => { $('evDays').innerHTML = e.days.map(y => `<button class="${y[0] === d ? 'on' : ''}" data-d="${y[0]}">${fmtDay(y[0])}<br><small>${y[1]}</small></button>`).join(''); };
+  draw();
+  $('evDays').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; d = b.dataset.d; draw(); setChip('round', e.days.find(y => y[0] === d)[2]); $('f_date').value = d; };
+  $('f_date').value = d; $('f_venue').value = e.v;
+  if (!keep) setChip('round', e.days.find(y => y[0] === d)[2]);
+  $('evNote').textContent = e.lanes ? '' : 'レーン数は現地で確認して選んでください';
+}
+function quickRound(r) {
+  if (r === ses.round) return;
+  ses.round = r; save('ses', ses); SL = parseSL(slText()); nextNo = load('next_' + sesKey(), 1); paintHead(); paintSL(); render(); toast(r + 'に切り替え');
 }
 function saveSes() {
-  ses = { date: $('f_date').value || today(), venue: $('f_venue').value.trim() || 'Ruka', round: chip('round') || ses.round, gender: chip('gender') || ses.gender, lanes: +(chip('lanes') || ses.lanes || 3), who: $('f_who').value.trim() };
+  ses = { date: $('f_date').value || today(), venue: (TEST ? TP : '') + ($('f_venue').value.trim() || 'Ruka'), round: chip('round') || ses.round, gender: chip('gender') || ses.gender, lanes: +(chip('lanes') || ses.lanes || 3), who: $('f_who').value.trim() };
   save('ses', ses); SL = parseSL(slText()); nextNo = load('next_' + sesKey(), 1); $('sesDlg').close(); paintHead(); paintSL(); buildLanes(); drawLand(); remote = []; pull(); render();
 }
 
@@ -520,11 +587,12 @@ async function openRev() {
   $('revMsg').textContent = '読み込み中…';
   if (API) { try { const j = await fetch(API).then(r => r.json()); if (j.ok) revRows = j.rows; } catch (e) { } }
   const m = new Map(); (revRows || []).concat(mine).forEach(r => m.set(r.id, r)); revRows = [...m.values()].sort((a, b) => a.ts - b.ts);
+  revRows = revRows.filter(modeOK);
   const vd = new Set(revRows.filter(r => r.type === 'void').map(r => r.target)); revRows = revRows.filter(r => r.type !== 'void' && !vd.has(r.id));
   const evs = [...new Set(revRows.filter(r => r.type === 'run' || r.type === 'meas').map(r => [r.date, r.venue, r.gender].join('|')))].sort().reverse();
   if (!evs.length) { $('revMsg').textContent = 'まだ記録がありません'; $('revBody').innerHTML = ''; $('revEv').innerHTML = ''; return; }
   if (!evs.includes(revEvKey)) revEvKey = evs.includes([ses.date, ses.venue, ses.gender].join('|')) ? [ses.date, ses.venue, ses.gender].join('|') : evs[0];
-  $('revEv').innerHTML = evs.map(k => { const [d, v, g] = k.split('|'); return `<option value="${k}" ${k === revEvKey ? 'selected' : ''}>${d.replace(/-/g, '/')} ${v} ${g}</option>`; }).join('');
+  $('revEv').innerHTML = evs.map(k => { const [d, v, g] = k.split('|'); return `<option value="${k}" ${k === revEvKey ? 'selected' : ''}>${d.replace(/-/g, '/')} ${dispV(v)} ${g}</option>`; }).join('');
   $('revMsg').textContent = ''; revPick();
 }
 function revPick() {
@@ -680,7 +748,7 @@ function saveMeas() {
 }
 
 // ---- view ----
-const all = () => { const m = new Map(); remote.concat(mine).forEach(r => m.set(r.id, r)); return [...m.values()].sort((a, b) => a.ts - b.ts) };
+const all = () => { const m = new Map(); remote.concat(mine).filter(modeOK).forEach(r => m.set(r.id, r)); return [...m.values()].sort((a, b) => a.ts - b.ts) };
 let voided = new Set();
 const isVoided = id => voided.has(id);
 const cur = () => all().filter(r => r.date === ses.date && r.venue === ses.venue && r.round === ses.round && r.gender === ses.gender);
@@ -767,6 +835,7 @@ async function pull() {
 window.addEventListener('online', flush);
 setInterval(() => { flush(); pull(); }, 20000);
 
+if (TEST) { document.body.classList.add('test'); $('testBar').style.display = ''; document.title = '【テスト】' + document.title; }
 SL = parseSL(slText()); paintHead(); buildLanes(); paintSL(); drawLand(); render(); setSync(); flush(); pull();
 if (!ses.who) openSes();
 </script>
