@@ -18,7 +18,7 @@ header{position:sticky;top:0;z-index:5;background:#020617;padding:8px 10px env(s
 .sync{margin-left:auto;font-size:13px;padding:3px 8px;border-radius:10px;background:#334155}
 .sync.ng{background:#7f1d1d}.sync.ok{background:#14532d}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#020617;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
-nav button{flex:1;padding:16px 0;font-size:17px;background:none;border:0;color:var(--mut);font-weight:700}
+nav button{flex:1;padding:16px 0;font-size:16px;background:none;border:0;color:var(--mut);font-weight:700}
 nav button.on{color:var(--acc);box-shadow:inset 0 3px 0 var(--acc)}
 main{padding:10px}
 .pane{display:none}.pane.on{display:block}
@@ -157,12 +157,24 @@ label{display:block;margin:8px 0 4px;color:var(--mut);font-size:14px}
   <div class="card"><h2>このラウンドの記録（新しい順・全員分）</h2><div class="log" id="allLog"></div></div>
   <p class="mut" style="text-align:center">自動更新 20秒ごと <button onclick="pull()" style="background:none;border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:4px 10px">今すぐ更新</button></p>
 </section>
+<!-- 振り返り -->
+<section class="pane" id="p-rev">
+  <div class="card">
+    <h2>大会</h2>
+    <select id="revEv" onchange="revPick()"></select>
+    <h2 style="margin-top:10px">ラウンド</h2>
+    <div class="chips" id="revRounds"></div>
+    <p class="mut" id="revMsg" style="margin:8px 0 0"></p>
+  </div>
+  <div id="revBody"></div>
+</section>
 </main>
 
 <nav>
   <button class="on" data-p="run">試合中</button>
   <button data-p="meas">深さ測定</button>
   <button data-p="stat">状況</button>
+  <button data-p="rev">振り返り</button>
 </nav>
 
 <div class="toast" id="toast"></div>
@@ -256,6 +268,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.p));
   if (b.dataset.p === 'stat') { pull(); render(); }
+  if (b.dataset.p === 'rev') openRev();
 });
 
 // ---- session ----
@@ -497,6 +510,83 @@ function setDepth(d) { curMark().d = d; drawOne(curAir); showSnow(); }
 function cancelMark() { const m = curMark(); if (editI < 0 && pend && !(m && m.d)) marks[curAir].pop(); $('depDlg').close(); drawOne(curAir); }
 function delMark() { if (editI >= 0) marks[curAir].splice(editI, 1); $('depDlg').close(); drawOne(curAir); }
 const marksOf = r => r.marks || (r.target && r.target[0] === '[' ? (() => { try { return JSON.parse(r.target) } catch (e) { return [] } })() : []);
+
+
+// ---- 振り返り ----
+let revRows = null, revEvKey = '', revRound = '';
+const ROUND_ORDER = ['公式練習', '予選1', '予選2', '決勝1', '決勝2', 'デュアル'];
+const WHEN_OF = { '予選1': '予選前', '予選2': '予選前', '決勝1': '決勝1前', '決勝2': '決勝2前' };
+async function openRev() {
+  $('revMsg').textContent = '読み込み中…';
+  if (API) { try { const j = await fetch(API).then(r => r.json()); if (j.ok) revRows = j.rows; } catch (e) { } }
+  const m = new Map(); (revRows || []).concat(mine).forEach(r => m.set(r.id, r)); revRows = [...m.values()].sort((a, b) => a.ts - b.ts);
+  const vd = new Set(revRows.filter(r => r.type === 'void').map(r => r.target)); revRows = revRows.filter(r => r.type !== 'void' && !vd.has(r.id));
+  const evs = [...new Set(revRows.filter(r => r.type === 'run' || r.type === 'meas').map(r => [r.date, r.venue, r.gender].join('|')))].sort().reverse();
+  if (!evs.length) { $('revMsg').textContent = 'まだ記録がありません'; $('revBody').innerHTML = ''; $('revEv').innerHTML = ''; return; }
+  if (!evs.includes(revEvKey)) revEvKey = evs.includes([ses.date, ses.venue, ses.gender].join('|')) ? [ses.date, ses.venue, ses.gender].join('|') : evs[0];
+  $('revEv').innerHTML = evs.map(k => { const [d, v, g] = k.split('|'); return `<option value="${k}" ${k === revEvKey ? 'selected' : ''}>${d.replace(/-/g, '/')} ${v} ${g}</option>`; }).join('');
+  $('revMsg').textContent = ''; revPick();
+}
+function revPick() {
+  revEvKey = $('revEv').value; const [d, v, g] = revEvKey.split('|');
+  const rs = [...new Set(revRows.filter(r => r.type === 'run' && r.date === d && r.venue === v && r.gender === g).map(r => r.round))].sort((a, b) => ROUND_ORDER.indexOf(a) - ROUND_ORDER.indexOf(b));
+  if (!rs.includes(revRound)) revRound = rs[0] || '';
+  $('revRounds').innerHTML = rs.map(r => `<button class="${r === revRound ? 'on' : ''}" onclick="revRound='${r}';revPick()">${r}</button>`).join('') || '<span class="mut">滑走の記録なし</span>';
+  revDraw();
+}
+function revDraw() {
+  const [d, v, g] = revEvKey.split('|');
+  const R = revRows.filter(r => r.date === d && r.venue === v && r.gender === g);
+  const runs = R.filter(r => r.type === 'run' && r.round === revRound);
+  const grooms = R.filter(r => r.type === 'groom' && r.round === revRound);
+  const slRec = R.filter(r => r.type === 'sl' && r.round === revRound).pop();
+  const sl = parseSL(slRec ? slRec.note : (load('sl_' + [d, revRound, g].join('|'), null) ?? BUILTIN_SL[[d, revRound, g].join('|')] ?? ''));
+  const nl = Math.max(ses.lanes || 3, ...R.map(r => +r.lane || 0));
+  const t0 = runs.length ? Math.min(...runs.map(r => r.ts)) : Infinity;
+  let html = '';
+  [1, 2].forEach(air => {
+    const ms = R.filter(r => r.type === 'meas' && r.air === air);
+    const meas = ms.filter(m => m.when === WHEN_OF[revRound]).pop() || ms.filter(m => m.ts <= t0).pop() || null;
+    const mk = meas ? marksOf(meas) : [];
+    const ar = runs.filter(r => r.air === air || (air === 1 && r.out === 'dnf'));
+    const gr = grooms.filter(x => x.air === air);
+    const maxNo = Math.max(Object.keys(sl).length, ...runs.map(r => r.no), 1);
+    // 帯
+    const cw = 12, lh = 22, left = 34, Wd = left + maxNo * cw + 10, Hd = 18 + nl * lh + 8;
+    let st = `<svg viewBox="0 0 ${Wd} ${Hd}" width="${Wd}" height="${Hd}" style="display:block">`;
+    for (let n = 5; n <= maxNo; n += 5) st += `<text x="${left + (n - .5) * cw}" y="11" font-size="9" fill="#94a3b8" text-anchor="middle">${n}</text>`;
+    for (let i = 0; i < nl; i++) { const y = 18 + i * lh; st += `<text x="2" y="${y + 15}" font-size="11" fill="#cbd5e1" font-weight="700">${i + 1}番</text><line x1="${left}" y1="${y + 11}" x2="${Wd - 6}" y2="${y + 11}" stroke="#334155"/>`; }
+    gr.forEach(x => { const gx = left + (x.no - 1) * cw; st += `<line x1="${gx}" y1="14" x2="${gx}" y2="${Hd - 4}" stroke="#3b82f6" stroke-width="2"/><text x="${gx + 2}" y="${Hd - 1}" font-size="8" fill="#3b82f6">整備</text>`; });
+    const yn = Object.keys(sl).find(k => isYuName(sl[k]));
+    ar.forEach(r => {
+      if (!r.lane) return;
+      const x = left + (r.no - .5) * cw, y = 18 + (+r.lane - 1) * lh + 11, c = { ok: '#16a34a', sink: '#f59e0b', bury: '#dc2626', dnf: '#64748b' }[r.out];
+      st += r.yu == 1 || (yn && +yn === r.no) ? `<text x="${x}" y="${y + 5}" font-size="15" text-anchor="middle" fill="${c}" stroke="#fff" stroke-width=".6">★</text>` : `<circle cx="${x}" cy="${y}" r="4.6" fill="${c}"/>`;
+    });
+    st += '</svg>';
+    // 一言まとめ
+    const lastG = gr.length ? gr[gr.length - 1] : null;
+    const lines = Array.from({ length: nl }, (_, i) => String(i + 1)).map(L => {
+      const lr = ar.filter(r => r.lane === L), bad = lr.filter(r => r.out === 'sink' || r.out === 'bury');
+      const lm = mk.filter(m => m.lane === L), deep = lm.length ? Math.max(...lm.map(m => m.d || 0)) : 0;
+      const snows = [...new Set(lm.map(m => m.s).filter(Boolean))].join('・');
+      const firstBad = bad[0];
+      const dtxt = deep ? `${DEP[deep][0]}${snows ? '・' + snows : ''}` : '深さ未測定';
+      if (!lr.length) return `<div><span><b>${L}番</b>：${dtxt} → 滑走の記録なし</span></div>`;
+      return `<div><span><b>${L}番</b>：${dtxt} → ${bad.length ? `${firstBad.no}人目から詰まり始め、詰${lr.filter(r => r.out === 'sink').length}・埋${lr.filter(r => r.out === 'bury').length}／${lr.length}人` : `${lr.length}人 全員問題なし`}</span></div>`;
+    }).join('');
+    const yr = ar.filter(r => r.yu == 1 || (yn && +yn === r.no));
+    html += `<div class="card"><h2 style="color:var(--tx);font-size:18px">${air}エア 着地</h2>
+      <div class="log" style="font-size:15px;line-height:1.6">${lines}</div>
+      ${yr.length ? `<p style="color:var(--yu);font-weight:800;margin:6px 0">★行真：${yr.map(r => `${r.no}番目 ${r.lane}番レーン ${OUT[r.out][0]}`).join('、')}</p>` : ''}
+      <h2 style="margin-top:10px">選手の流れ（左から滑った順・●の色＝結果）</h2>
+      <div style="overflow-x:auto;background:#0b1220;border-radius:10px;padding:6px">${st}</div>
+      <p class="mut" style="margin:4px 0 0"><span style="color:#16a34a">●</span>問題なし <span style="color:#f59e0b">●</span>詰まった <span style="color:#dc2626">●</span>埋まった <span style="color:#3b82f6">｜</span>整備 ★行真</p>
+      <h2 style="margin-top:10px">深さ（スコップ目盛）<span class="mut">${meas ? ` ${meas.when || hm(meas.ts)}` : ' 未測定'}</span></h2>
+      ${meas ? landSVG(mk, false).svg : ''}</div>`;
+  });
+  $('revBody').innerHTML = html;
+}
 
 // ---- records ----
 function add(r) {
