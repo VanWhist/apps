@@ -946,7 +946,7 @@ function toast(t) { const e = $('toast'); e.textContent = t; e.style.display = '
 
 // ---- 写真（端末で縮小→IndexedDBにためて送信。電波が戻ったら自動で送り直す） ----
 const imgCache = {}, imgLoading = {};
-function shrink(f, max = 1600, q = 0.8) {
+function shrink(f, max = 2560, q = 0.85) {
   return new Promise((ok, ng) => {
     const u = URL.createObjectURL(f), im = new Image();
     im.onload = () => { const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)); const c = document.createElement('canvas');
