@@ -945,7 +945,7 @@ function render() {
 function toast(t) { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 1600); }
 
 // ---- 写真（端末で縮小→IndexedDBにためて送信。電波が戻ったら自動で送り直す） ----
-const imgCache = {};
+const imgCache = {}, imgLoading = {};
 function shrink(f, max = 1600, q = 0.8) {
   return new Promise((ok, ng) => {
     const u = URL.createObjectURL(f), im = new Image();
@@ -989,10 +989,13 @@ function paintPhotos(C) {
   const ks = Object.keys(by).sort();
   const sig = ks.map(k => by[k].id).join(',');
   if (seenPh !== null && sig !== seenPh && ps.some(r => !mine.some(m => m.id === r.id) && !seenPh.includes(r.id)) && $('p-stat').classList.contains('on')) { try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { } toast('📷 新しい写真'); }
-  if (sig === $('phGrid').dataset.sig) return; $('phGrid').dataset.sig = sig; seenPh = sig;
+  if (sig !== $('phGrid').dataset.sig) { $('phGrid').dataset.sig = sig; seenPh = sig;
   $('phGrid').innerHTML = ks.map(k => { const r = by[k]; const ago = Math.max(0, Math.round((Date.now() - r.ts) / 60000));
     return `<div class="ph" onclick="bigPh('${r.id}')"><img id="im_${r.id}" alt="">${String(r.note || '').replace('（アプリで撮影）', '')}<br><span class="mut">${hm(r.ts)}（<span data-ts="${r.ts}">${ago}</span>分前）${r.who ? ' ' + r.who : ''}</span></div>`; }).join('');
-  ks.forEach(k => { const id = by[k].id; getImg(id).then(b => { const el = $('im_' + id); if (el && b) el.src = 'data:image/jpeg;base64,' + b; else if (el) el.alt = '送信待ち'; }); });
+  }
+  // まだ表示できていない写真は、更新のたびに取り直す（撮った側の送信が後から届くため）
+  ks.forEach(k => { const id = by[k].id, el = $('im_' + id); if (!el || el.getAttribute('src') || imgLoading[id]) return; imgLoading[id] = 1;
+    getImg(id).then(b => { delete imgLoading[id]; const e2 = $('im_' + id); if (e2 && b) e2.src = 'data:image/jpeg;base64,' + b; else if (e2) e2.alt = '送信待ち（届きしだい表示）'; }); });
 }
 function bigPh(id) { const el = $('im_' + id); if (!el || !el.src) return; $('bigImg').src = el.src; $('bigCap').textContent = el.parentElement.textContent; $('bigDlg').showModal(); }
 
