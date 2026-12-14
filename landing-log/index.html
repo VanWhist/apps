@@ -90,6 +90,8 @@ body.test header{background:#3b2f05}
 .chips.sub button{min-height:40px;font-size:15px;color:var(--mut)}
 .chips.sub button.on{color:#000}
 .chips.kt button{min-height:44px;font-size:16px}
+.chips.sub2::before{content:'詰まった理由 →';width:100%;font-size:13px;color:var(--mid);font-weight:700}
+.chips.sub2 button{border-color:var(--mid)}
 .tl{display:grid;gap:10px}
 .tl .g{background:#0b1220;border-radius:10px;padding:8px;border-left:5px solid #475569}
 .tl .g.yu{border-left-color:var(--yu)}.tl .g.af{border-left-color:#0ea5e9}.tl .g.fe{border-left-color:#22c55e}
@@ -295,9 +297,11 @@ body.test header{background:#3b2f05}
   <label>1エア 着地</label>
   <div class="chips kt" data-k="f1p" data-multi="1"><button>小さい</button><button>飛びすぎ</button><button>左</button><button>右</button><button>ちょうど</button></div>
   <div class="chips kt" data-k="f1s" style="margin-top:6px"><button>問題なし</button><button>詰まった</button><button>埋まった</button></div>
+  <div class="chips kt sub2" data-k="f1c" id="f1c" style="margin-top:6px;display:none"><button>雪が柔らかくて</button><button>穴の受けに落ちて</button></div>
   <label>2エア 着地</label>
   <div class="chips kt" data-k="f2p" data-multi="1"><button>小さい</button><button>飛びすぎ</button><button>左</button><button>右</button><button>ちょうど</button></div>
   <div class="chips kt" data-k="f2s" style="margin-top:6px"><button>問題なし</button><button>詰まった</button><button>埋まった</button></div>
+  <div class="chips kt sub2" data-k="f2c" id="f2c" style="margin-top:6px;display:none"><button>雪が柔らかくて</button><button>穴の受けに落ちて</button></div>
   <label>ひとこと（任意）</label><input id="f_feel" placeholder="例：2エア着地の右が掘れている">
   <div class="row" style="margin-top:12px"><button class="big b-gray" style="min-height:56px;font-size:16px" onclick="saveFeel(false)">感触なしで次の本へ</button><button class="big b-groom" style="min-height:56px;font-size:16px" onclick="saveFeel(true)">保存して次の本へ</button></div>
   <div style="text-align:center;margin-top:10px"><a class="mut" style="text-decoration:underline" onclick="$('feelDlg').close()">閉じる（本数は進めない）</a></div>
@@ -527,11 +531,14 @@ $('phDlg').addEventListener('close', () => { if (isKT(ses.round) && phKind === '
 function openFeel() {
   $('feelTitle').textContent = `★行真 ${nextNo}本目の感触`;
   ['f1p', 'f1s', 'f2p', 'f2s'].forEach(k => document.querySelectorAll(`.chips[data-k=${k}] button`).forEach(b => b.classList.remove('on')));
-  $('f_feel').value = ''; $('feelDlg').showModal();
+  ['f1c', 'f2c'].forEach(k => document.querySelectorAll(`.chips[data-k=${k}] button`).forEach(b => b.classList.remove('on')));
+  $('f_feel').value = ''; paintCause(); $('feelDlg').showModal();
 }
+function paintCause() { [1, 2].forEach(i => { const on = chipsOn(`f${i}s`).includes('詰まった'); $(`f${i}c`).style.display = on ? '' : 'none'; if (!on) document.querySelectorAll(`#f${i}c button`).forEach(b => b.classList.remove('on')); }); }
+document.querySelectorAll('.chips[data-k=f1s], .chips[data-k=f2s]').forEach(c => c.addEventListener('click', () => setTimeout(paintCause, 0)));
 const chipsOn = k => [...document.querySelectorAll(`.chips[data-k=${k}] button.on`)].map(b => b.textContent);
 function saveFeel(withFeel) {
-  const a = [1, 2].map(i => { const v = chipsOn(`f${i}p`).concat(chipsOn(`f${i}s`)); return v.length ? `${i}エア ${v.join('・')}` : ''; }).filter(Boolean);
+  const a = [1, 2].map(i => { const c = chipsOn(`f${i}c`)[0], v = chipsOn(`f${i}p`).concat(chipsOn(`f${i}s`).map(x => x === '詰まった' && c ? `詰まった（${c === '雪が柔らかくて' ? '雪が柔らかい' : '穴の受け'}）` : x)); return v.length ? `${i}エア ${v.join('・')}` : ''; }).filter(Boolean);
   const memo = $('f_feel').value.trim();
   const note = withFeel && (a.length || memo) ? a.concat(memo ? ['「' + memo + '」'] : []).join('／') : '感触なし';
   add({ type: 'memo', when: '感触', no: nextNo, note, yu: 1 });
