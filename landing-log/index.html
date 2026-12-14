@@ -88,6 +88,15 @@ body.test header{background:#3b2f05}
 .days{display:flex;flex-wrap:wrap;gap:6px}.days button{flex:1 0 40%;min-height:52px;border-radius:12px;border:2px solid var(--line);background:none;color:var(--tx);font:inherit;font-size:16px;font-weight:700;line-height:1.2}
 .days button.on{border-color:var(--acc);background:var(--acc);color:#000}
 .chips.sub button{min-height:40px;font-size:15px;color:var(--mut)}
+.chips.sub button.on{color:#000}
+.chips.kt button{min-height:44px;font-size:16px}
+.tl{display:grid;gap:10px}
+.tl .g{background:#0b1220;border-radius:10px;padding:8px;border-left:5px solid #475569}
+.tl .g.yu{border-left-color:var(--yu)}.tl .g.af{border-left-color:#0ea5e9}.tl .g.fe{border-left-color:#22c55e}
+.tl .h{font-weight:800;font-size:15px;margin-bottom:6px}
+.tl .ims{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
+.tl .ims div{font-size:12px;font-weight:700;text-align:center}
+.tl img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:#000;display:block;margin-bottom:2px}
 </style>
 </head>
 <body>
@@ -104,7 +113,23 @@ body.test header{background:#3b2f05}
 <main>
 <!-- 試合中 -->
 <section class="pane on" id="p-run">
-  <div class="card">
+  <div class="card" id="ktCard" style="display:none">
+    <h2>公トレ</h2>
+    <div id="ktClock" style="text-align:center;font-size:22px;font-weight:900;margin:4px 0"></div>
+    <button id="ktStartBtn" class="big b-groom" style="min-height:56px" onclick="ktStart()">⏱ 公トレ開始（いま）</button>
+    <div style="text-align:center;margin-top:6px"><a class="mut" style="text-decoration:underline;font-size:14px" onclick="ktSetStart()">開始時刻を入れる・直す</a></div>
+    <h2 style="margin-top:14px">★行真 何本目</h2>
+    <div class="num"><button onclick="bump(-1);ktPaint()">−</button><div class="v" id="ktNo" style="color:var(--yu)">1</div><button onclick="bump(1);ktPaint()">＋</button></div>
+    <div class="mut" style="text-align:center;margin-top:4px" id="ktNoTxt"></div>
+    <div class="row" style="margin-top:10px"><button class="big" style="background:var(--yu);color:#000" onclick="ktShot('前')">📷 行真の前</button><button class="big" style="background:#0ea5e9;color:#000" onclick="ktShot('後')">📷 行真の後</button></div>
+    <p class="mut" style="margin:6px 0 0">「前」＝行真が滑る前の着地、「後」＝滑った後の着地。「後」を撮り終えると感触を聞いて、次の本に進みます。</p>
+    <button class="big b-gray" style="min-height:44px;font-size:15px;margin-top:8px" onclick="openFeel()">写真なしで「滑った・感触」だけ記録</button>
+    <h2 style="margin-top:14px">他のレーン（定期）</h2>
+    <div class="chips kt" data-k="every"><button>なし</button><button>10分</button><button>15分</button><button>20分</button></div>
+    <div class="mut" id="ktEveryTxt" style="margin-top:6px"></div>
+    <button class="big b-gray" style="margin-top:8px;min-height:52px;font-size:17px" onclick="ktShot('定期')">📷 定期（他のレーン）を撮る</button>
+  </div>
+  <div class="card" id="cSkier">
     <h2>選手（スタート順）</h2>
     <div class="num"><button onclick="bump(-1); syncAir()">−</button><div class="v" id="nextNo">1</div><button onclick="bump(1); syncAir()">＋</button></div>
     <div id="who1" style="text-align:center;font-size:22px;font-weight:900;margin-top:6px"></div>
@@ -114,7 +139,7 @@ body.test header{background:#3b2f05}
     <div class="row" style="margin-top:8px"><button class="big b-gray" style="min-height:48px;font-size:16px" onclick="openSL()">📋 スタートリスト（<span id="slRound"></span>）</button></div>
     <div style="margin-top:8px"><button class="toggle" id="yuBtn" onclick="toggleYu()">★ この選手は行真</button></div>
   </div>
-  <div class="card">
+  <div class="card" id="cLane">
     <h2>滑ったレーン</h2>
     <div class="lanesel" id="laneSel"></div>
   </div>
@@ -172,8 +197,9 @@ body.test header{background:#3b2f05}
 <!-- 状況 -->
 <section class="pane" id="p-stat">
   <div id="alertBox"></div>
+  <div class="card" id="ktTL" style="display:none"></div>
   <div class="card" id="phCard" style="display:none"><h2>📷 着地の写真（レーン・エアごとの最新）</h2><div id="phGrid" class="phgrid"></div></div>
-  <div class="card">
+  <div class="card" id="stCard">
     <div class="stat">
       <div class="s"><div class="k">最後に記録</div><div class="n" id="sLast">–</div><div class="k">人目</div></div>
       <div class="s"><div class="k">★行真</div><div class="n" id="sYu" style="font-size:20px;padding:8px 0">–</div></div>
@@ -212,14 +238,15 @@ body.test header{background:#3b2f05}
   <label>大会（2026-27 W杯）</label>
   <select id="f_ev" onchange="pickEv()"></select>
   <div id="evDays" class="days" style="margin-top:6px"></div>
+  <div id="dateRow" style="display:none"><label id="dateLab">日付</label><input type="date" id="f_date"></div>
   <div id="manual" style="display:none">
-    <label>日付</label><input type="date" id="f_date">
     <label>会場</label><input id="f_venue" placeholder="会場名">
   </div>
   <div class="mut" id="evNote" style="margin-top:4px"></div>
   <label>ラウンド</label>
   <div class="chips" data-k="round"><button>予選1</button><button>決勝1</button></div>
-  <div class="chips sub" data-k="round" style="margin-top:6px"><button>予選2</button><button>決勝2</button><button>デュアル</button><button>公式練習</button></div>
+  <div class="chips sub" data-k="round" style="margin-top:6px"><button>予選2</button><button>決勝2</button><button>デュアル</button></div>
+  <div class="chips sub" data-k="round" style="margin-top:6px"><button>公トレ1日目</button><button>公トレ2日目</button><button>予選前公トレ</button><button>決勝前公トレ</button></div>
   <label>種別</label>
   <div class="chips" data-k="gender"><button>男子</button><button>女子</button></div>
   <label>レーン数（エア台の数）</label>
@@ -260,6 +287,25 @@ body.test header{background:#3b2f05}
   <div class="mut" style="color:#000;text-align:center;font-size:13px;margin-top:4px">共有画面で LINE か「画像を保存」を選べます。閉じても送信は裏で続きます</div>
   <div class="row" style="margin-top:10px"><button class="big" style="background:#334155;color:#fff" onclick="$('phDlg').close()">閉じる</button></div>
   </div>
+</dialog>
+
+<dialog id="feelDlg">
+  <h3 style="margin-top:0" id="feelTitle">行真の感触</h3>
+  <p class="mut" style="margin-top:0">本人に聞いて、当てはまるものを押す（いくつでも・空でもよい）</p>
+  <label>1エア 着地</label>
+  <div class="chips kt" data-k="f1p" data-multi="1"><button>小さい</button><button>飛びすぎ</button><button>左</button><button>右</button><button>ちょうど</button></div>
+  <div class="chips kt" data-k="f1s" style="margin-top:6px"><button>柔らかい</button><button>普通</button><button>硬い</button></div>
+  <label>2エア 着地</label>
+  <div class="chips kt" data-k="f2p" data-multi="1"><button>小さい</button><button>飛びすぎ</button><button>左</button><button>右</button><button>ちょうど</button></div>
+  <div class="chips kt" data-k="f2s" style="margin-top:6px"><button>柔らかい</button><button>普通</button><button>硬い</button></div>
+  <label>ひとこと（任意）</label><input id="f_feel" placeholder="例：2エア着地の右が掘れている">
+  <div class="row" style="margin-top:12px"><button class="big b-gray" style="min-height:56px;font-size:16px" onclick="saveFeel(false)">感触なしで次の本へ</button><button class="big b-groom" style="min-height:56px;font-size:16px" onclick="saveFeel(true)">保存して次の本へ</button></div>
+  <div style="text-align:center;margin-top:10px"><a class="mut" style="text-decoration:underline" onclick="$('feelDlg').close()">閉じる（本数は進めない）</a></div>
+</dialog>
+<dialog id="ktDlg">
+  <h3 style="margin-top:0">公トレ</h3>
+  <div style="display:grid;gap:8px" id="ktList"></div>
+  <div class="row" style="margin-top:12px"><button class="big b-gray" style="min-height:52px" onclick="$('ktDlg').close()">閉じる</button></div>
 </dialog>
 
 <dialog id="depDlg">
@@ -339,6 +385,7 @@ let nextNo = load('next_' + sesKey(), 1);
 document.querySelectorAll('.chips').forEach(c => c.addEventListener('click', e => {
   if (e.target.tagName !== 'BUTTON') return;
   const on = e.target.classList.contains('on');
+  if (c.dataset.multi) { e.target.classList.toggle('on'); return; }
   document.querySelectorAll(`.chips[data-k=${c.dataset.k}] button`).forEach(b => b.classList.remove('on'));
   if (!on || c.dataset.k === 'round' || c.dataset.k === 'gender' || c.dataset.k === 'lanes' || c.dataset.k === 'mair') e.target.classList.add('on');
 }));
@@ -356,9 +403,10 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 // ---- session ----
 function paintHead() {
   $('hVenue').textContent = dispV(ses.venue);
-  $('qRound').innerHTML = ['予選1', '予選2', '決勝1', '決勝2', 'デュアル'].map(r => `<button class="${r === ses.round ? 'on' : ''}" onclick="quickRound('${r}')">${r}</button>`).join(''); $('hDate').textContent = ses.date.slice(5).replace('-', '/');
+  $('qRound').innerHTML = `<button class="${isKT(ses.round) ? 'on' : ''}" onclick="openKtRound()">${isKT(ses.round) ? ses.round + ' ▾' : '公トレ ▾'}</button>` + ['予選1', '予選2', '決勝1', '決勝2', 'デュアル'].map(r => `<button class="${r === ses.round ? 'on' : ''}" onclick="quickRound('${r}')">${r}</button>`).join(''); $('hDate').textContent = ses.date.slice(5).replace('-', '/');
   $('hRound').textContent = ses.round; $('hGender').textContent = ses.gender + ' ' + NL() + 'レーン'; $('hWho').textContent = ses.who ? '(' + ses.who + ')' : '';
   $('nextNo').textContent = nextNo;
+  applyMode();
 }
 let evSel = null;
 function openSes() {
@@ -374,20 +422,27 @@ function openSes() {
 }
 function pickEv(keep) {
   const x = $('f_ev').value, man = x === 'x';
-  $('manual').style.display = man ? '' : 'none'; $('evDays').innerHTML = ''; $('evNote').textContent = '';
+  $('manual').style.display = man ? '' : 'none'; paintDateRow(); $('evDays').innerHTML = ''; $('evNote').textContent = '';
   if (man) { evSel = null; return; }
   const e = EVENTS[+x]; evSel = e;
   if (!keep && e.lanes) setChip('lanes', String(e.lanes));
   let d = keep && e.days.some(y => y[0] === ses.date) ? ses.date : (e.days.find(y => y[0] >= today()) || e.days[0])[0];
   const draw = () => { $('evDays').innerHTML = e.days.map(y => `<button class="${y[0] === d ? 'on' : ''}" data-d="${y[0]}">${fmtDay(y[0])}<br><small>${y[1]}</small></button>`).join(''); };
   draw();
-  $('evDays').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; d = b.dataset.d; draw(); setChip('round', e.days.find(y => y[0] === d)[2]); $('f_date').value = d; };
-  $('f_date').value = d; $('f_venue').value = e.v;
+  $('evDays').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; d = b.dataset.d; draw(); setChip('round', e.days.find(y => y[0] === d)[2]); $('f_date').value = d; paintDateRow(); };
+  $('f_date').value = keep && isKT(ses.round) ? ses.date : d; $('f_venue').value = e.v;
   if (!keep) setChip('round', e.days.find(y => y[0] === d)[2]);
   $('evNote').textContent = e.lanes ? '' : 'レーン数は現地で確認して選んでください';
 }
+function paintDateRow() {
+  const kt = isKT(chip('round')), man = $('f_ev').value === 'x';
+  $('dateRow').style.display = kt || man ? '' : 'none';
+  $('dateLab').textContent = kt ? '公トレの日付（試合の日と違えば直す）' : '日付';
+}
+document.querySelectorAll('.chips[data-k=round]').forEach(c => c.addEventListener('click', () => setTimeout(paintDateRow, 0)));
 function quickRound(r) {
   if (r === ses.round) return;
+  if (isKT(ses.round) && !isKT(r)) { const e = EVENTS.find(x => x.v === dispV(ses.venue)), dd = e && e.days.find(y => y[2] === r); if (dd && dd[0] !== ses.date) { ses.date = dd[0]; remote = []; setTimeout(pull, 0); } }
   ses.round = r; save('ses', ses); SL = parseSL(slText()); nextNo = load('next_' + sesKey(), 1); paintHead(); paintSL(); render(); toast(r + 'に切り替え');
 }
 let rsKind = 'run';
@@ -409,6 +464,113 @@ function saveSes() {
   save('ses', ses); SL = parseSL(slText()); nextNo = load('next_' + sesKey(), 1); $('sesDlg').close(); paintHead(); paintSL(); buildLanes(); drawLand(); remote = []; pull(); render();
 }
 
+
+// ---- 公トレ（公式トレーニング）----
+// 行真の本数は nextNo を使う（公トレのラウンドでは「選手の番号」ではなく「行真の何本目」）
+const KT_ROUNDS = ['公トレ1日目', '公トレ2日目', '予選前公トレ', '決勝前公トレ'];
+const isKT = r => /公トレ/.test(r || '');
+const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ktKindLab = (k, no) => k === '前' || k === '後' ? `★行真${no}本目・${k} ` : k === '定期' ? '定期 ' : '';
+function applyMode() {
+  const kt = isKT(ses.round);
+  $('ktCard').style.display = kt ? '' : 'none';
+  ['cSkier', 'cLane', 'air1', 'air2'].forEach(id => $(id).style.display = kt ? 'none' : '');
+  $('ktTL').style.display = kt ? '' : 'none';
+  ['stCard', 'st1', 'st2'].forEach(id => $(id).style.display = kt ? 'none' : '');
+  if (kt) ktPaint();
+}
+function openKtRound() {
+  $('ktList').innerHTML = KT_ROUNDS.map(r => `<button class="big ${r === ses.round ? 'b-groom' : 'b-gray'}" style="min-height:52px;font-size:17px" onclick="$('ktDlg').close();ktRound('${r}')">${r}</button>`).join('');
+  $('ktDlg').showModal();
+}
+function ktRound(r) {
+  quickRound(r);
+  if (ses.date !== today() && confirm(`${r}の日付を今日（${fmtDay(today())}）にしますか？\n（いまは ${fmtDay(ses.date)}）`)) setDate(today());
+}
+function setDate(d) { ses.date = d; save('ses', ses); SL = parseSL(slText()); nextNo = load('next_' + sesKey(), 1); remote = []; paintHead(); paintSL(); pull(); render(); }
+const ktRows = (C = cur()) => C.filter(r => r.type === 'kt' && !voided.has(r.id));
+const ktStartOf = r => r.note && +r.note > 1e12 ? +r.note : r.ts;
+function ktStartTs(C) { const r = ktRows(C).filter(x => x.target === 'start').pop(); return r ? ktStartOf(r) : null; }
+function ktEvery(C) { const r = ktRows(C).filter(x => x.target === 'every').pop(); return r ? +r.note || 0 : 0; }
+function ktMin(ts = Date.now(), st = ktStartTs()) { return st == null ? null : Math.max(0, Math.round((ts - st) / 60000)); }
+function ktStart() { if (ktStartTs() != null && !confirm('開始時刻を「いま」に入れ直しますか？')) return; add({ type: 'kt', target: 'start', note: '' }); toast('⏱ 公トレ開始を記録'); ktPaint(); }
+function ktSetStart() {
+  const st = ktStartTs(), t = prompt('公トレの開始時刻（例 9:30）', st ? hm(st) : hm(Date.now()));
+  const m = t && t.trim().match(/^(\d{1,2})[:：.](\d{2})$/); if (!m) { if (t) toast('時刻は 9:30 の形で入れてください'); return; }
+  const d = new Date(); d.setHours(+m[1], +m[2], 0, 0);
+  add({ type: 'kt', target: 'start', note: String(d.getTime()) }); toast(`⏱ 開始 ${m[1]}:${m[2]} にしました`); ktPaint();
+}
+document.querySelector('.chips[data-k=every]').addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  setTimeout(() => { const v = parseInt(chip('every')) || 0; add({ type: 'kt', target: 'every', note: String(v) }); toast(v ? `他のレーンは${v}分ごとにお知らせ` : '定期のお知らせなし'); ktPaint(); }, 0);
+});
+function lastReg(C) { const p = C.filter(r => r.type === 'photo' && r.when === '定期' && !voided.has(r.id)).pop(); return p ? p.ts : null; }
+function ktPaint() {
+  if (!isKT(ses.round)) return;
+  const C = cur(), st = ktStartTs(C), ev = ktEvery(C), now = Date.now();
+  $('ktClock').innerHTML = st == null ? '<span class="mut">まだ開始していません</span>' : `開始 ${hm(st)}　<span style="color:var(--acc)">いま +${ktMin(now, st)}分</span>`;
+  $('ktStartBtn').style.display = st == null ? '' : 'none';
+  $('ktNo').textContent = nextNo;
+  const fe = C.filter(r => r.type === 'memo' && r.when === '感触' && !voided.has(r.id));
+  $('ktNoTxt').textContent = fe.length || nextNo > 1 ? `記録済み ${nextNo - 1}本（感触 ${fe.length}本）` : '行真が滑るたびに1つずつ進みます';
+  setChip('every', ev ? ev + '分' : (ktRows(C).some(r => r.target === 'every') ? 'なし' : ''));
+  if (!ev) { $('ktEveryTxt').textContent = '間隔を選ぶと、その時間ごとに「撮る時間」とお知らせします'; return; }
+  const base = Math.max(st || now, lastReg(C) || 0), left = Math.ceil((base + ev * 60000 - now) / 60000);
+  $('ktEveryTxt').innerHTML = st == null ? '公トレ開始を押すと数え始めます' : left > 0 ? `次の定期まで あと <b>${left}</b> 分` : '<b style="color:var(--mid)">定期の時間です</b>';
+}
+function ktShot(k) {
+  phKind = k; const L = k === '定期' ? '' : load('ktLane', '');
+  const msg = k === '定期' ? `📷 定期：他のレーンの着地<br><span style="font-size:16px">レーンとエアを選んで撮る（続けて撮れます）</span>` : `📷 ★行真 ${nextNo}本目の${k}<br><span style="font-size:16px">${k === '前' ? '滑る前の' : '滑った後の'}着地（1エア・2エア）</span>`;
+  openPhoto(msg, L);
+}
+$('phDlg').addEventListener('close', () => { if (isKT(ses.round) && phKind === '後') { phKind = ''; setTimeout(openFeel, 200); } });
+function openFeel() {
+  $('feelTitle').textContent = `★行真 ${nextNo}本目の感触`;
+  ['f1p', 'f1s', 'f2p', 'f2s'].forEach(k => document.querySelectorAll(`.chips[data-k=${k}] button`).forEach(b => b.classList.remove('on')));
+  $('f_feel').value = ''; $('feelDlg').showModal();
+}
+const chipsOn = k => [...document.querySelectorAll(`.chips[data-k=${k}] button.on`)].map(b => b.textContent);
+function saveFeel(withFeel) {
+  const a = [1, 2].map(i => { const v = chipsOn(`f${i}p`).concat(chipsOn(`f${i}s`)); return v.length ? `${i}エア ${v.join('・')}` : ''; }).filter(Boolean);
+  const memo = $('f_feel').value.trim();
+  const note = withFeel && (a.length || memo) ? a.concat(memo ? ['「' + memo + '」'] : []).join('／') : '感触なし';
+  add({ type: 'memo', when: '感触', no: nextNo, note, yu: 1 });
+  toast(`★行真 ${nextNo}本目を記録`); $('feelDlg').close(); bump(1); ktPaint();
+}
+function ktCheckRemind() {
+  if (!isKT(ses.round) || !$('p-run').classList.contains('on') || document.querySelector('dialog[open]')) return;
+  const C = cur(), st = ktStartTs(C), ev = ktEvery(C); if (st == null || !ev) return;
+  const now = Date.now(), base = Math.max(st, lastReg(C) || 0); if (now - base < ev * 60000) return;
+  const key = 'ktRem_' + sesKey() + '|' + Math.floor((now - st) / (ev * 60000)); if (load(key, 0)) return; save(key, 1);
+  try { navigator.vibrate && navigator.vibrate([300, 100, 300]); } catch (e) { }
+  phKind = '定期'; openPhoto(`📷 定期の時間（開始+${ktMin(now, st)}分）<br><span style="font-size:16px">他のレーンの着地を撮ってください</span>`, '');
+}
+// 公トレの流れ：写真は「同じ種類・同じ本」で続けて撮ったものを1まとまりにする
+function ktTimeline(R, newest) {
+  const st = ktStartTs(R), items = R.filter(r => !voided.has(r.id) && (r.type === 'photo' || r.type === 'memo')).sort((a, b) => a.ts - b.ts);
+  const gs = [];
+  items.forEach(r => {
+    const k = r.type === 'photo' ? 'p|' + (r.when || '') + '|' + (r.when === '前' || r.when === '後' ? r.no : '') : 'm|' + r.id;
+    const g = gs[gs.length - 1];
+    if (g && g.k === k && r.ts - g.last < 15 * 60000) { g.rs.push(r); g.last = r.ts; } else gs.push({ k, rs: [r], last: r.ts });
+  });
+  if (!gs.length) return '<p class="mut">まだ写真・感触がありません</p>';
+  const min = ts => st == null ? hm(ts) : `+${Math.max(0, Math.round((ts - st) / 60000))}分 <span class="mut">${hm(ts)}</span>`;
+  const html = gs.map(g => {
+    const r0 = g.rs[0];
+    if (r0.type === 'memo') { const fe = r0.when === '感触'; return `<div class="g ${fe ? 'fe' : ''}"><div class="h">${min(r0.ts)}　${fe ? `★行真${r0.no}本目の感触` : '✎ メモ'}</div><div>${esc(r0.note)}</div></div>`; }
+    const w = r0.when, cls = w === '前' ? 'yu' : w === '後' ? 'af' : '';
+    const head = w === '前' || w === '後' ? `★行真${r0.no}本目・${w}` : w === '定期' ? '定期（他のレーン）' : '写真';
+    const ims = g.rs.map(r => `<div onclick="bigTL('${r.id}')">${r.target === 'img' ? `<img data-ph="${r.id}" alt="">` : '<div class="mut">（撮った記録のみ）</div>'}${r.lane ? CIR(r.lane) : ''}${r.air ? r.air + 'エア' : ''}</div>`).join('');
+    return `<div class="g ${cls}"><div class="h">${min(r0.ts)}　${head}</div><div class="ims">${ims}</div></div>`;
+  });
+  return `<div class="tl">${(newest ? html.reverse() : html).join('')}</div>`;
+}
+function loadTL(root) {
+  root.querySelectorAll('img[data-ph]').forEach(el => { if (el.getAttribute('src')) return; const id = el.dataset.ph;
+    getImg(id).then(b => { if (b) el.src = 'data:image/jpeg;base64,' + b; else el.alt = '送信待ち'; }); });
+}
+function bigTL(id) { const el = document.querySelector(`img[data-ph="${id}"][src]`); if (!el) return; $('bigImg').src = el.src; const g = el.closest('.g'); $('bigCap').textContent = (g ? g.querySelector('.h').textContent : '') + ' ' + el.parentElement.textContent; $('bigDlg').showModal(); }
 
 // ---- start list ----
 const BUILTIN_SL = { '2026-12-12|予選1|男子': `1 22 WOODS Cooper AUS
@@ -534,7 +696,7 @@ function detectRound(text) {
   else if (/Qualification\s*2|2nd\s*Qualification/i.test(t)) round = '予選2';
   else if (/Qualification/i.test(t)) round = '予選1';
   else if (/Dual/i.test(t)) round = 'デュアル';
-  else if (/Official\s*Training/i.test(t)) round = '公式練習';
+  // 公式練習のPDFではラウンドを切り替えない（公トレは日ごとに手で選ぶ）
   if (/Women|Ladies/i.test(t)) gender = '女子'; else if (/\bMen'?s?\b/i.test(t)) gender = '男子';
   const M = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
   const dm = t.match(/\b(\d{1,2})\s+(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\s+(\d{4})\b/i);
@@ -637,7 +799,7 @@ const marksOf = r => r.marks || (r.target && r.target[0] === '[' ? (() => { try 
 
 // ---- 振り返り ----
 let revRows = null, revEvKey = '', revRound = '';
-const ROUND_ORDER = ['公式練習', '予選1', '予選2', '決勝1', '決勝2', 'デュアル'];
+const ROUND_ORDER = ['公トレ1日目', '公トレ2日目', '予選前公トレ', '公式練習', '予選1', '予選2', '決勝前公トレ', '決勝1', '決勝2', 'デュアル'];
 const WHEN_OF = { '予選1': '予選前', '予選2': '予選前', '決勝1': '決勝1前', '決勝2': '決勝2前' };
 async function openRev() {
   $('revMsg').textContent = '読み込み中…';
@@ -645,7 +807,7 @@ async function openRev() {
   const m = new Map(); (revRows || []).concat(mine).forEach(r => m.set(r.id, r)); revRows = [...m.values()].sort((a, b) => a.ts - b.ts);
   revRows = applyReset(revRows.filter(modeOK));
   const vd = new Set(revRows.filter(r => r.type === 'void').map(r => r.target)); revRows = revRows.filter(r => r.type !== 'void' && !vd.has(r.id));
-  const evs = [...new Set(revRows.filter(r => r.type === 'run' || r.type === 'meas').map(r => [r.date, r.venue, r.gender].join('|')))].sort().reverse();
+  const evs = [...new Set(revRows.filter(r => r.type === 'run' || r.type === 'meas' || (isKT(r.round) && (r.type === 'photo' || r.type === 'memo'))).map(r => [r.date, r.venue, r.gender].join('|')))].sort().reverse();
   if (!evs.length) { $('revMsg').textContent = 'まだ記録がありません'; $('revBody').innerHTML = ''; $('revEv').innerHTML = ''; return; }
   if (!evs.includes(revEvKey)) revEvKey = evs.includes([ses.date, ses.venue, ses.gender].join('|')) ? [ses.date, ses.venue, ses.gender].join('|') : evs[0];
   $('revEv').innerHTML = evs.map(k => { const [d, v, g] = k.split('|'); return `<option value="${k}" ${k === revEvKey ? 'selected' : ''}>${d.replace(/-/g, '/')} ${dispV(v)} ${g}</option>`; }).join('');
@@ -653,7 +815,7 @@ async function openRev() {
 }
 function revPick() {
   revEvKey = $('revEv').value; const [d, v, g] = revEvKey.split('|');
-  const rs = [...new Set(revRows.filter(r => r.type === 'run' && r.date === d && r.venue === v && r.gender === g).map(r => r.round))].sort((a, b) => ROUND_ORDER.indexOf(a) - ROUND_ORDER.indexOf(b));
+  const rs = [...new Set(revRows.filter(r => (r.type === 'run' || (isKT(r.round) && (r.type === 'photo' || r.type === 'memo'))) && r.date === d && r.venue === v && r.gender === g).map(r => r.round))].sort((a, b) => ROUND_ORDER.indexOf(a) - ROUND_ORDER.indexOf(b));
   if (!rs.includes(revRound)) revRound = rs[0] || '';
   $('revRounds').innerHTML = rs.map(r => `<button class="${r === revRound ? 'on' : ''}" onclick="revRound='${r}';revPick()">${r}</button>`).join('') || '<span class="mut">滑走の記録なし</span>';
   revDraw();
@@ -663,6 +825,12 @@ function revDraw() {
   const R = revRows.filter(r => r.date === d && r.venue === v && r.gender === g);
   const runs = R.filter(r => r.type === 'run' && r.round === revRound);
   const grooms = R.filter(r => r.type === 'groom' && r.round === revRound);
+  if (isKT(revRound)) {
+    const K = R.filter(r => r.round === revRound), fe = K.filter(r => r.type === 'memo' && r.when === '感触');
+    $('revBody').innerHTML = `<div class="card"><h2 style="color:var(--tx);font-size:18px">${revRound}の流れ（古い順）</h2>
+      <p class="mut" style="margin:0 0 8px">★行真 ${fe.length}本・写真 ${K.filter(r => r.type === 'photo').length}枚</p>${ktTimeline(K, false)}</div>`;
+    loadTL($('revBody')); return;
+  }
   const slRec = R.filter(r => r.type === 'sl' && r.round === revRound).pop();
   const sl = parseSL(slRec ? slRec.note : (load('sl_' + [d, revRound, g].join('|'), null) ?? BUILTIN_SL[[d, revRound, g].join('|')] ?? ''));
   const nl = Math.max(ses.lanes || 3, ...R.map(r => +r.lane || 0));
@@ -778,7 +946,7 @@ function pick1(o) { pickAir(1, o); }
 function dnf() { if (tooFast()) return; add({ type: 'run', no: nextNo, lane, air: 0, out: 'dnf', yu: yu ? 1 : 0 }); toast(`${nextNo}人目 棄権・転倒`); nextSkier(); }
 let phLane = '', phN = 0;
 function checkPhoto(L) {
-  if (!L) return;
+  if (!L || isKT(ses.round)) return;
   const nos = new Set(cur().filter(r => (r.type === 'run' || r.type === 'skip') && r.lane === L && !voided.has(r.id)).map(r => r.no));
   const n = nos.size, key = 'ph_' + sesKey() + '|' + L + '|' + n;
   if (!n || n % 3 || load(key, 0)) return;
@@ -789,7 +957,10 @@ let phBatch = [];
 const CIR = n => '①②③④⑤⑥'[+n - 1] || n;
 const laneCount = L => new Set(cur().filter(r => (r.type === 'run' || r.type === 'skip') && r.lane === L && !voided.has(r.id)).map(r => r.no)).size;
 function phTag() { const L = chip('phl').replace('番', ''), A = chip('pha'); const n = L ? laneCount(L) : 0;
+  if (isKT(ses.round)) { const m = ktMin(); if (L && (phKind === '前' || phKind === '後')) save('ktLane', L);
+    return { L, A, n, kind: phKind, note: `${ktKindLab(phKind, nextNo)}${L ? CIR(L) + 'レーン ' : ''}${A ? A + ' ' : ''}｜開始${m == null ? '前' : '+' + m + '分'}` }; }
   return { L, A, n, note: `${L ? CIR(L) + 'レーン ' : ''}${A ? A + ' ' : ''}${L ? n + '人通過後' : nextNo + '人目のところ'}` }; }
+let phKind = '';
 function openPhoto(msg, L) {
   phBatch = []; $('phMsg').innerHTML = msg;
   $('phLanes').innerHTML = Array.from({ length: NL() }, (_, i) => `<button>${i + 1}番</button>`).join('');
@@ -797,12 +968,12 @@ function openPhoto(msg, L) {
   $('ph1').style.display = ''; $('ph2').style.display = 'none'; $('phFile').value = ''; $('phDlg').showModal();
 }
 function photoMore() { $('phMsg').innerHTML = '続けて撮る'; $('ph1').style.display = ''; $('ph2').style.display = 'none'; $('phFile').value = ''; }
-function photoAny() { openPhoto('📷 着地の写真', lane || ''); }
-function photoDone() { const t = phTag(); add({ type: 'photo', lane: t.L, air: t.A ? +t.A[0] : undefined, no: nextNo, note: t.note }); $('phDlg').close(); toast('📷 写真を記録'); }
+function photoAny() { phKind = ''; openPhoto('📷 着地の写真', lane || ''); }
+function photoDone() { const t = phTag(); add({ type: 'photo', lane: t.L, air: t.A ? +t.A[0] : undefined, no: nextNo, note: t.note, when: t.kind || '' }); $('phDlg').close(); toast('📷 写真を記録'); }
 function photoTaken(inp) {
   const f = inp.files && inp.files[0]; if (!f) return;
   const t = phTag();
-  const r = add({ type: 'photo', lane: t.L, air: t.A ? +t.A[0] : undefined, no: nextNo, target: 'img', note: t.note });
+  const r = add({ type: 'photo', lane: t.L, air: t.A ? +t.A[0] : undefined, no: nextNo, target: 'img', note: t.note, when: t.kind || '' });
   const ext = (f.name.match(/\.\w+$/) || ['.jpg'])[0];
   const name = `着地_${dispV(ses.venue)}_${ses.round}_${t.note.replace(/\s+/g, '_')}_${hm(r.ts).replace(':', '')}${phBatch.length ? '_' + (phBatch.length + 1) : ''}${ext}`;
   phBatch.push({ id: r.id, note: t.note, file: new File([f], name, { type: f.type || 'image/jpeg' }), url: URL.createObjectURL(f) });
@@ -886,11 +1057,12 @@ function desc(r) {
   if (r.type === 'photo') return `📷 写真 ${r.note}`;
   if (r.type === 'skip') return `${r.no}人目${N} ${r.air}エア 見てない`;
   if (r.type === 'meas') return `📏 ${r.air}エア 深さ ${marksOf(r).length}か所 ${r.when || ''}`;
+  if (r.type === 'kt') return r.target === 'start' ? `⏱ 公トレ開始 ${hm(ktStartOf(r))}` : `他のレーン定期 ${+r.note ? r.note + '分ごと' : 'なし'}`;
   return '';
 }
 function line(r) {
   const c = r.type === 'run' ? OUT[r.out][1] : r.type === 'groom' ? 'b-groom' : 'b-gray';
-  const lab = r.type === 'run' ? OUT[r.out][0] : r.type === 'groom' ? '整備' : r.type === 'meas' ? '測定' : r.type === 'photo' ? '写真' : r.type === 'skip' ? '見てない' : 'メモ';
+  const lab = r.type === 'run' ? OUT[r.out][0] : r.type === 'groom' ? '整備' : r.type === 'meas' ? '測定' : r.type === 'photo' ? '写真' : r.type === 'skip' ? '見てない' : r.type === 'kt' ? '公トレ' : r.when === '感触' ? '感触' : 'メモ';
   return `<div><span class="t">${hm(r.ts)}</span><span class="pill ${c}">${lab}</span><span style="flex:1${r.yu == 1 ? ';color:var(--yu)' : ''}">${desc(r)}</span><span class="mut">${r.who || ''}</span></div>`;
 }
 function airBlock(air, C, A) {
@@ -941,6 +1113,7 @@ function render() {
   const al = [b1.b5 >= 2 ? `1エアで直近5人中${b1.b5}人埋まり` : '', b2.b5 >= 2 ? `2エアで直近5人中${b2.b5}人埋まり` : ''].filter(Boolean);
   $('alertBox').innerHTML = al.length ? `<div class="alert">⚠ ${al.join('<br>')}</div>` : '';
   paintPhotos(C);
+  if (isKT(ses.round)) { ktPaint(); $('ktTL').innerHTML = `<h2>公トレの流れ（新しい順）</h2>${ktTimeline(C, true)}`; loadTL($('ktTL')); }
 }
 function toast(t) { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 1600); }
 
@@ -1025,7 +1198,7 @@ async function pull() {
 }
 window.addEventListener('online', () => { flush(); flushPhotos(); });
 let tick = 0;
-setInterval(() => { tick++; const st = $('p-stat').classList.contains('on'); if (st || tick % 2 === 0) { flush(); pull(); } if (tick % 3 === 0) flushPhotos(); document.querySelectorAll('[data-ts]').forEach(e => e.textContent = Math.max(0, Math.round((Date.now() - +e.dataset.ts) / 60000))); }, 10000);
+setInterval(() => { tick++; ktCheckRemind(); ktPaint(); const st = $('p-stat').classList.contains('on'); if (st || tick % 2 === 0) { flush(); pull(); } if (tick % 3 === 0) flushPhotos(); document.querySelectorAll('[data-ts]').forEach(e => e.textContent = Math.max(0, Math.round((Date.now() - +e.dataset.ts) / 60000))); }, 10000);
 
 if (TEST) { document.body.classList.add('test'); $('testBar').style.display = ''; document.title = '【テスト】' + document.title; }
 SL = parseSL(slText()); paintHead(); buildLanes(); paintSL(); drawLand(); render(); setSync(); flush(); pull(); flushPhotos();
