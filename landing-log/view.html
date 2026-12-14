@@ -158,6 +158,7 @@ function landSVG(marks, interactive) {
 const marksOf = r => r.marks || (r.target && r.target[0] === '[' ? (() => { try { return JSON.parse(r.target) } catch (e) { return [] } })() : []);
 
 let rows = [], NLV = 3;
+const NO_YU = ['Ruka'];
 function applyReset(rs0) {
   const scopeOf = r => r.type === 'meas' ? 'meas' : (r.type === 'sl' || r.type === 'reset') ? '' : 'run';
   const rs = {}; rs0.forEach(r => { if (r.type !== 'reset') return; const k = r.venue + '|' + (r.target || 'run'); if (!(rs[k] > r.ts)) rs[k] = r.ts; });
@@ -189,12 +190,14 @@ function paintTabs() {
   const k = $('ev').value, R = rows.filter(r => evKey(r) === k);
   const rs = [...new Map(R.filter(r => r.type === 'run' || r.type === 'photo' || (r.type === 'memo' && r.when === '感触')).map(r => [r.round + '|' + r.date, [r.round, r.date]])).values()]
     .sort((a, b) => a[1].localeCompare(b[1]) || ROUND_ORDER.indexOf(a[0]) - ROUND_ORDER.indexOf(b[0]));
-  const keys = ['_yu'].concat(rs.map(x => x.join('|')));
-  if (!keys.includes(tab)) tab = rs.length ? rs[rs.length - 1].join('|') : '_yu';
-  $('tabs').innerHTML = `<button class="${tab === '_yu' ? 'on' : ''}" data-t="_yu">★行真<small>まとめ</small></button>` + rs.map(([r, d]) => `<button class="${tab === r + '|' + d ? 'on' : ''}" data-t="${esc(r + '|' + d)}">${esc(r)}<small>${fmtDay(d)}</small></button>`).join('');
+  const showYu = !NO_YU.includes(dispV(k.split('|')[0]));  // ルカは行真まとめを出さない（城 12/14：北米から）
+  const keys = (showYu ? ['_yu'] : []).concat(rs.map(x => x.join('|')));
+  if (!keys.includes(tab)) tab = rs.length ? rs[rs.length - 1].join('|') : (showYu ? '_yu' : '');
+  $('tabs').innerHTML = (showYu ? `<button class="${tab === '_yu' ? 'on' : ''}" data-t="_yu">★行真<small>まとめ</small></button>` : '') + rs.map(([r, d]) => `<button class="${tab === r + '|' + d ? 'on' : ''}" data-t="${esc(r + '|' + d)}">${esc(r)}<small>${fmtDay(d)}</small></button>`).join('');
   $('tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.t; paintTabs(); };
   const on = $('tabs').querySelector('.on'); if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });
   NLV = Math.min(5, Math.max(3, ...R.map(r => +r.lane || 0)));
+  if (!tab) { $('body').innerHTML = '<p class="mut">記録がありません</p>'; return; }
   if (tab === '_yu') drawYu(R, rs); else { const [r, d] = tab.split('|'); isKT(r) ? drawKT(R.filter(x => x.round === r && x.date === d), r, d) : drawRound(R, r, d); }
   loadImgs();
 }
