@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>着地ログ（見る用）</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--line:#334155;--tx:#f1f5f9;--mut:#94a3b8;--ok:#16a34a;--mid:#f59e0b;--bad:#dc2626;--acc:#38bdf8;--yu:#e879f9}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:-apple-system,"Hiragino Sans",sans-serif;font-size:16px;padding-bottom:40px}
+header{position:sticky;top:0;z-index:5;background:#020617;padding:10px 10px 8px;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0 0 6px;display:flex;align-items:center;gap:8px}
+header h1 small{margin-left:auto;font-size:12px;color:var(--mut);font-weight:400}
+select{width:100%;font-size:16px;padding:10px;border-radius:10px;background:#0b1220;color:var(--tx);border:1px solid var(--line)}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-top:8px;padding-bottom:2px}
+.tabs button{flex:0 0 auto;min-height:40px;padding:0 14px;border-radius:20px;border:2px solid var(--line);background:none;color:var(--tx);font-size:15px;font-weight:700;font-family:inherit}
+.tabs button.on{background:var(--acc);border-color:var(--acc);color:#000}
+.tabs button small{display:block;font-size:10px;font-weight:400;margin-top:-2px}
+main{padding:10px}
+.card{background:var(--card);border-radius:12px;padding:12px;margin-bottom:10px}
+h2{font-size:17px;margin:0 0 8px}
+h3{font-size:14px;color:var(--mut);margin:12px 0 6px;font-weight:600}
+.mut{color:var(--mut)}
+.yu{border:2px solid var(--yu)}
+.yu h2{color:var(--yu)}
+.lanes{display:grid;gap:8px}
+.ln{background:#0b1220;border-radius:10px;padding:10px;display:grid;grid-template-columns:54px 1fr;gap:8px;align-items:center}
+.ln .no{font-size:22px;font-weight:900;text-align:center}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:#334155;margin:4px 0}
+.bar i{display:block}
+.pill{display:inline-block;padding:1px 8px;border-radius:8px;font-size:13px;font-weight:800;color:#fff;margin-right:4px}
+.ok{background:var(--ok)}.sink{background:var(--mid)}.bury{background:var(--bad)}.dnf{background:#64748b}
+.phs{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.phs div{font-size:12px;font-weight:700;text-align:center;line-height:1.35}
+.phs img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#000;display:block;margin-bottom:3px}
+.tl{display:grid;gap:10px}
+.tl .g{background:#0b1220;border-radius:10px;padding:8px;border-left:5px solid #475569}
+.tl .g.yu1{border-left-color:var(--yu)}.tl .g.af{border-left-color:#0ea5e9}.tl .g.fe{border-left-color:#22c55e}
+.tl .h{font-weight:800;font-size:15px;margin-bottom:6px}
+.feel{font-size:15px;line-height:1.6}
+.legend{font-size:12px;color:var(--mut);margin-top:6px}
+dialog{border:0;border-radius:12px;padding:6px;background:#000;width:98%;max-width:900px}
+dialog img{width:100%;display:block}
+dialog div{color:#fff;text-align:center;font-weight:800;padding:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎿 着地ログ <span class="mut" style="font-size:13px;font-weight:400">見る用</span><small id="upd"></small></h1>
+  <select id="ev"></select>
+  <div class="tabs" id="tabs"></div>
+</header>
+<main id="body"><p class="mut">読み込み中…</p></main>
+<dialog id="big" onclick="this.close()"><img id="bigImg"><div id="bigCap"></div></dialog>
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbzQIcjeC1LlfOt4xp1p7ySsz7A9JZBvE9KWW-5ujb_8q4sqkK5InjI7YVKW0Ip7PCKt/exec';
+const $ = id => document.getElementById(id);
+const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const hm = ts => new Date(ts).toTimeString().slice(0, 5);
+const WD = '日月火水木金土';
+const fmtDay = d => { const t = new Date(d + 'T12:00:00'); return `${t.getMonth() + 1}/${t.getDate()}(${WD[t.getDay()]})`; };
+const CIR = n => '①②③④⑤⑥'[+n - 1] || n;
+const isKT = r => /公トレ|公式練習/.test(r || '');
+const ROUND_ORDER = ['公トレ1日目', '公トレ2日目', '予選前公トレ', '公式練習', '予選1', '予選2', '決勝前公トレ', '決勝1', '決勝2', 'デュアル'];
+const OUT = { ok: '問題なし', sink: '詰まった', bury: '埋まった', dnf: '棄権・転倒' };
+const CAUSE = { snow: '雪が柔らかい', hole: '穴の受け' };
+const VN = { 'Ruka': 'ルカ（FIN）', 'Val St-Come': 'ヴァル・サン・コーム（CAN）', 'Waterville Valley': 'ウォータービルバレー（USA）', 'Deer Valley': 'ディアバレー（USA）', 'Shahdag': 'シャーダグ（AZE）' };
+const TESTMODE = new URLSearchParams(location.search).has('test');
+const isTestRow = r => String(r.venue || '').startsWith('TEST');
+const dispV = v => String(v || '').replace(/^TEST・?/, '');
+const BUILTIN_SL = { '2026-12-12|予選1|男子': `1 22 WOODS Cooper AUS
+2 12 HARVEY Jackson AUS
+3 21 CORDELL Sam CAN
+4 23 KOLMAKOV Pavel KAZ
+5 8 MICHEL Asher USA
+6 17 AHVENAINEN Akseli FIN
+7 14 MOUILLE Thibaud FRA
+8 16 FUJIMURA Ikkei JPN
+9 29 MOBERG Elis SWE
+10 4 MICKEL Charlie USA
+11 52 BEAULIEU Charles CAN
+12 9 PENTTALA Olli FIN
+13 47 JEANNESSON Mateo GBR
+14 20 STEGFELDT Rasmus SWE
+15 13 VIERELA Severi FIN
+16 11 HIRAYAMA Shota JPN
+17 19 CAVET Benjamin FRA
+18 15 WALCZYK Dylan USA
+19 1 HORISHIMA Ikuma JPN
+20 10 JUNG Daeyoon KOR
+21 3 PAGE Nick USA
+22 49 OKADA Takuma JPN
+23 6 WENDLER Landon USA
+24 5 VIEL Julien CAN
+25 24 DUBUC Joey CAN
+26 46 KAWAOKA Shima JPN
+27 18 SHIMAKAWA Takuya JPN
+28 53 McDONALD Cole USA
+29 7 GRAVENFORS Filip SWE
+30 2 GRAHAM Matt AUS
+31 26 GAY Paul Andrea FRA
+32 41 HOLMGREN Emil SWE
+33 32 KARJALAINEN Rasmus FIN
+34 45 de VILLAUCOURT Arthur FRA
+35 37 CROZET Leo FRA
+36 31 ROBERTS Charlie GER
+37 55 GAJDECKA Marek CZE
+38 34 LOGAN Oliver AUS
+39 42 DROUIN Xavier CAN
+40 44 BOUGIE Jean-Christophe CAN
+41 27 GOODISON Samuel CAN
+42 28 BUZZI Enea SUI
+43 40 PASCARELLA Paolo SUI
+44 48 KAISLA Aleksi FIN
+45 43 LEE Yoonseung KOR
+46 30 KIM Rihu KOR
+47 56 WAERME Karl SWE
+48 54 VERDAGUER FORN Anton ESP
+49 50 VERDAGUER FORN Lucas ESP
+50 36 CONEDERA Martino SUI
+51 33 LANKES Xaver GER
+52 51 YEMELYANOV Maxim KAZ
+53 38 TIAN Di CHN
+54 35 RONKAINEN Matias FIN` };
+function parseSL(t) { const o = {}; (t || '').split('\n').forEach(l => { const m = l.replace(/\t/g, ' ').trim().match(/^(\d+)\s+(\d+)\s+(?:\d{6,8}\s+)?(.+?)\s+([A-Z]{3})\b/); if (m) o[+m[1]] = { bib: m[2], name: m[3], nat: m[4] }; }); return o; }
+const isYuName = e => e && /HORISHIMA/i.test(e.name);
+const DEP = { 1: ['1/3', '#16a34a'], 2: ['2/3', '#ca8a04'], 3: ['3/3', '#ea580c'], 4: ['3/3超', '#dc2626'] };
+const ZONE = y => y < 0.3333 ? 'T' : y < 0.6667 ? 'M' : 'B';
+const ZN = { T: '上', M: '真ん中', B: '下' };
+let svgN = 0;
+function landSVG(marks, interactive) {
+  const q = 's' + (++svgN);
+  const W = 300, H = 330, top = 54, LH = H - top - 6;
+  let g = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block;border-radius:12px;${interactive ? 'touch-action:manipulation;cursor:crosshair' : ''}">
+  <defs><linearGradient id="snow${q}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8edf3"/><stop offset="1" stop-color="#c9d3de"/></linearGradient>
+  <pattern id="cord${q}" width="8" height="7" patternUnits="userSpaceOnUse"><path d="M0 3.5 Q2 2.2 4 3.5 T8 3.5" stroke="#aab6c4" stroke-width="1.1" fill="none" opacity=".75"/></pattern>
+  <linearGradient id="kick${q}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a96a6"/><stop offset="1" stop-color="#5b6676"/></linearGradient></defs>
+  <rect x="0" y="0" width="${W}" height="${H}" fill="url(#snow${q})"/>
+  <rect x="0" y="${top}" width="${W}" height="${LH}" fill="url(#cord${q})"/>`;
+  const n = NLV, lw0 = W / n, sc = lw0 / 100;
+  for (let i = 0; i < n; i++) {
+    const x = i * lw0;
+    g += `<path d="M${x + 12 * sc} 16 L${x + 88 * sc} 16 L${x + 94 * sc} 44 L${x + 6 * sc} 44 Z" fill="url(#kick${q})"/><rect x="${x + 6 * sc}" y="42" width="${88 * sc}" height="5" fill="#f1f5f9" opacity=".7"/>
+    <text x="${x + lw0 / 2}" y="35" text-anchor="middle" font-size="${n > 3 ? 13 : 15}" font-weight="800" fill="#fff">${i + 1}番</text>`;
+    if (i) g += `<line x1="${x}" y1="${top}" x2="${x}" y2="${H - 6}" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6 5"/>`;
+  }
+  [1, 2].forEach(k => g += `<line x1="0" y1="${top + LH * k / 3}" x2="${W}" y2="${top + LH * k / 3}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="2 4"/>`);
+  ['上', '真ん中', '下'].forEach((t, k) => g += `<text x="4" y="${top + LH * (k + .5) / 3 + 4}" font-size="10" fill="#64748b">${t}</text>`);
+  (marks || []).forEach((m, i) => {
+    const cx = m.x * W, cy = top + m.y * LH, c = DEP[m.d] ? DEP[m.d][1] : '#0f172a', l = (DEP[m.d] ? DEP[m.d][0] : '?') + (m.s ? ' ' + m.s : ''), lw = [...l].reduce((a, ch) => a + (ch.charCodeAt(0) < 256 ? 6.5 : 11), 0) + 8, bx = Math.min(cx + 9, W - lw - 2);
+    g += `<g data-i="${i}"><line x1="${cx - 9}" y1="${cy - 9}" x2="${cx + 9}" y2="${cy + 9}" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/><line x1="${cx + 9}" y1="${cy - 9}" x2="${cx - 9}" y2="${cy + 9}" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/>
+    <rect x="${bx}" y="${cy - 20}" width="${lw}" height="15" rx="4" fill="${c}"/><text x="${bx + 4}" y="${cy - 9}" font-size="11" font-weight="800" fill="#fff">${l}</text>
+    <circle cx="${cx}" cy="${cy}" r="18" fill="transparent"/></g>`;
+  });
+  return { svg: g + '</svg>', W, H, top, LH };
+}
+const marksOf = r => r.marks || (r.target && r.target[0] === '[' ? (() => { try { return JSON.parse(r.target) } catch (e) { return [] } })() : []);
+
+let rows = [], NLV = 3;
+function applyReset(rs0) {
+  const scopeOf = r => r.type === 'meas' ? 'meas' : (r.type === 'sl' || r.type === 'reset') ? '' : 'run';
+  const rs = {}; rs0.forEach(r => { if (r.type !== 'reset') return; const k = r.venue + '|' + (r.target || 'run'); if (!(rs[k] > r.ts)) rs[k] = r.ts; });
+  return rs0.filter(r => { const sc = scopeOf(r); if (!sc) return true; const t = rs[r.venue + '|' + sc]; return !(t && r.ts <= t); });
+}
+async function load() {
+  try { const j = await fetch(API).then(r => r.json()); if (!j.ok) throw 0; rows = j.rows; }
+  catch (e) { $('body').innerHTML = '<p class="mut">読み込めませんでした。電波を確認して再読み込みしてください。</p>'; return; }
+  rows = rows.filter(r => isTestRow(r) === TESTMODE).sort((a, b) => a.ts - b.ts);
+  rows = applyReset(rows);
+  const vd = new Set(rows.filter(r => r.type === 'void').map(r => r.target)); rows = rows.filter(r => r.type !== 'void' && !vd.has(r.id));
+  $('upd').textContent = '更新 ' + hm(Date.now());
+  paintEvents();
+}
+// 大会＝会場＋男女。公トレの日も同じ大会にまとめる
+const evKey = r => r.venue + '|' + r.gender;
+function paintEvents() {
+  const has = rows.filter(r => r.type === 'run' || r.type === 'meas' || r.type === 'photo' || (r.type === 'memo' && r.when === '感触'));
+  const m = new Map(); has.forEach(r => { const k = evKey(r); m.set(k, Math.max(m.get(k) || 0, r.ts)); });
+  const ks = [...m.keys()].sort((a, b) => m.get(b) - m.get(a));
+  if (!ks.length) { $('body').innerHTML = '<p class="mut">まだ記録がありません</p>'; $('ev').innerHTML = ''; return; }
+  const cur = $('ev').value && ks.includes($('ev').value) ? $('ev').value : ks[0];
+  $('ev').innerHTML = ks.map(k => { const [v, g] = k.split('|'); const ds = [...new Set(has.filter(r => evKey(r) === k).map(r => r.date))].sort(); return `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(VN[dispV(v)] || dispV(v))} ${g}　${fmtDay(ds[0])}${ds.length > 1 ? '〜' + fmtDay(ds[ds.length - 1]) : ''}</option>`; }).join('');
+  $('ev').onchange = () => { tab = ''; paintTabs(); };
+  paintTabs();
+}
+let tab = '';
+function paintTabs() {
+  const k = $('ev').value, R = rows.filter(r => evKey(r) === k);
+  const rs = [...new Map(R.filter(r => r.type === 'run' || r.type === 'photo' || (r.type === 'memo' && r.when === '感触')).map(r => [r.round + '|' + r.date, [r.round, r.date]])).values()]
+    .sort((a, b) => a[1].localeCompare(b[1]) || ROUND_ORDER.indexOf(a[0]) - ROUND_ORDER.indexOf(b[0]));
+  const keys = ['_yu'].concat(rs.map(x => x.join('|')));
+  if (!keys.includes(tab)) tab = rs.length ? rs[rs.length - 1].join('|') : '_yu';
+  $('tabs').innerHTML = `<button class="${tab === '_yu' ? 'on' : ''}" data-t="_yu">★行真<small>まとめ</small></button>` + rs.map(([r, d]) => `<button class="${tab === r + '|' + d ? 'on' : ''}" data-t="${esc(r + '|' + d)}">${esc(r)}<small>${fmtDay(d)}</small></button>`).join('');
+  $('tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.t; paintTabs(); };
+  const on = $('tabs').querySelector('.on'); if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });
+  NLV = Math.min(5, Math.max(3, ...R.map(r => +r.lane || 0)));
+  if (tab === '_yu') drawYu(R, rs); else { const [r, d] = tab.split('|'); isKT(r) ? drawKT(R.filter(x => x.round === r && x.date === d), r, d) : drawRound(R, r, d); }
+  loadImgs();
+}
+const slOf = (R, d, r) => { const s = R.filter(x => x.type === 'sl' && x.date === d && x.round === r).pop() || rows.filter(x => x.type === 'sl' && x.date === d && x.round === r && x.gender === R[0].gender).pop(); return parseSL(s ? s.note : (BUILTIN_SL[[d, r, R[0].gender].join('|')] || '')); };
+const yuRun = (r, sl) => r.yu == 1 || (sl[r.no] && isYuName(sl[r.no]));
+function causeMap(R) { const m = {}; R.filter(r => r.type === 'cause').forEach(r => m[r.target] = r.note); return m; }
+function laneCards(runs, cm, meas, nl) {
+  return Array.from({ length: nl }, (_, i) => String(i + 1)).map(L => {
+    const lr = runs.filter(r => r.lane === L && r.out !== 'dnf'), n = lr.length;
+    const c = k => lr.filter(r => r.out === k).length, ok = c('ok'), sk = c('sink'), bu = c('bury');
+    const cs = lr.filter(r => r.out === 'sink').map(r => cm[r.id]).filter(Boolean);
+    const csT = cs.length ? `（${Object.keys(CAUSE).map(k => cs.filter(x => x === k).length ? CAUSE[k] + ' ' + cs.filter(x => x === k).length : '').filter(Boolean).join('・')}）` : '';
+    const first = lr.find(r => r.out !== 'ok');
+    const lm = meas ? marksOf(meas).filter(m => m.lane === L) : [], deep = lm.length ? Math.max(...lm.map(m => m.d || 0)) : 0;
+    const w = x => n ? (x / n * 100) + '%' : 0;
+    return `<div class="ln"><div class="no">${CIR(L)}</div><div>
+      ${n ? `<div class="bar"><i class="ok" style="width:${w(ok)}"></i><i class="sink" style="width:${w(sk)}"></i><i class="bury" style="width:${w(bu)}"></i></div>
+      <div><b>${n}人</b>：問題なし ${ok}・<span style="color:var(--mid)">詰まった ${sk}${csT}</span>・<span style="color:#f87171">埋まった ${bu}</span></div>
+      <div class="mut" style="font-size:14px">${first ? `${first.no}人目から${OUT[first.out]}` : '全員問題なし'}${deep ? `　深さ ${DEP[deep][0]}` : ''}</div>` : `<div class="mut">記録なし${deep ? `（深さ ${DEP[deep][0]}）` : ''}</div>`}
+    </div></div>`;
+  }).join('');
+}
+function phGrid(ps) { return ps.length ? `<div class="phs">${ps.map(r => `<div onclick="big('${r.id}')">${r.target === 'img' ? `<img data-ph="${r.id}" alt="">` : ''}${esc(String(r.note || '').replace(/｜/g, ' '))}<br><span class="mut">${hm(r.ts)}</span></div>`).join('')}</div>` : ''; }
+function drawRound(R, r, d) {
+  const C = R.filter(x => x.round === r && x.date === d), sl = slOf(R, d, r), cm = causeMap(C);
+  const runs = C.filter(x => x.type === 'run'), t0 = runs.length ? Math.min(...runs.map(x => x.ts)) : Infinity;
+  const yr = runs.filter(x => yuRun(x, sl));
+  let h = '';
+  if (yr.length) h += `<div class="card yu"><h2>★行真（${yr[0].no}番目・${yr[0].lane || '?'}番レーン）</h2><div class="feel">${[1, 2].map(a => { const x = yr.find(y => y.air === a); return x ? `${a}エア <span class="pill ${x.out}">${OUT[x.out]}</span>${cm[x.id] ? `（${CAUSE[cm[x.id]]}）` : ''}` : ''; }).filter(Boolean).join('<br>') || (yr.some(y => y.out === 'dnf') ? '棄権・転倒' : '')}</div></div>`;
+  [1, 2].forEach(a => {
+    const ar = runs.filter(x => x.air === a);
+    const ms = R.filter(x => x.type === 'meas' && x.air === a && x.date === d);
+    const meas = ms.filter(m => m.when === ({ '予選1': '予選前', '予選2': '予選前', '決勝1': '決勝1前', '決勝2': '決勝2前' })[r]).pop() || ms.filter(m => m.ts <= t0).pop() || null;
+    const ps = C.filter(x => x.type === 'photo' && x.air === a);
+    h += `<div class="card"><h2>${a}エア 着地</h2><div class="lanes">${laneCards(ar, cm, meas, NLV)}</div>
+      <div class="legend"><span class="pill ok">問題なし</span><span class="pill sink">詰まった</span><span class="pill bury">埋まった</span> 左から右へ割合</div>
+      ${meas ? `<h3>深さ（スコップ目盛）${meas.when ? '・' + esc(meas.when) : ''} ${hm(meas.ts)}</h3>${landSVG(marksOf(meas), false).svg}` : ''}
+      ${ps.length ? `<h3>写真</h3>${phGrid(ps)}` : ''}</div>`;
+  });
+  const ps0 = C.filter(x => x.type === 'photo' && !x.air);
+  if (ps0.length) h += `<div class="card"><h2>そのほかの写真</h2>${phGrid(ps0)}</div>`;
+  $('body').innerHTML = h || '<p class="mut">記録がありません</p>';
+}
+function drawKT(K, r, d) {
+  const st = (() => { const x = K.filter(y => y.type === 'kt' && y.target === 'start').pop(); return x ? (x.note && +x.note > 1e12 ? +x.note : x.ts) : null; })();
+  const items = K.filter(x => x.type === 'photo' || x.type === 'memo');
+  const gs = [];
+  items.forEach(x => { const k = x.type === 'photo' ? 'p|' + (x.when || '') + '|' + (x.when === '前' || x.when === '後' ? x.no : '') : 'm|' + x.id; const g = gs[gs.length - 1];
+    if (g && g.k === k && x.ts - g.last < 15 * 60000) { g.rs.push(x); g.last = x.ts; } else gs.push({ k, rs: [x], last: x.ts }); });
+  const min = ts => st == null ? hm(ts) : `+${Math.max(0, Math.round((ts - st) / 60000))}分 <span class="mut">${hm(ts)}</span>`;
+  const fe = K.filter(x => x.type === 'memo' && x.when === '感触');
+  let h = `<div class="card yu"><h2>★行真の感触（${fe.length}本）</h2><div class="feel">${fe.map(x => `<b>${x.no}本目</b>　${esc(x.note)}`).join('<br>') || '<span class="mut">まだありません</span>'}</div></div>`;
+  h += `<div class="card"><h2>${esc(r)}の流れ <span class="mut" style="font-size:13px">${st ? '開始 ' + hm(st) : ''}</span></h2><div class="tl">${gs.map(g => { const x = g.rs[0];
+    if (x.type === 'memo') { const f = x.when === '感触'; return `<div class="g ${f ? 'fe' : ''}"><div class="h">${min(x.ts)}　${f ? `★行真${x.no}本目の感触` : '✎ メモ'}</div><div>${esc(x.note)}</div></div>`; }
+    const w = x.when, head = w === '前' || w === '後' ? `★行真${x.no}本目・${w}` : w === '定期' ? '定期（他のレーン）' : '写真';
+    return `<div class="g ${w === '前' ? 'yu1' : w === '後' ? 'af' : ''}"><div class="h">${min(x.ts)}　${head}</div><div class="phs">${g.rs.map(p => `<div onclick="big('${p.id}')">${p.target === 'img' ? `<img data-ph="${p.id}" alt="">` : ''}${p.lane ? CIR(p.lane) + 'レーン ' : ''}${p.air ? p.air + 'エア' : ''}</div>`).join('')}</div></div>`; }).join('') || '<p class="mut">まだありません</p>'}</div></div>`;
+  $('body').innerHTML = h;
+}
+function drawYu(R, rs) {
+  const cm = causeMap(R);
+  const h = rs.map(([r, d]) => {
+    const C = R.filter(x => x.round === r && x.date === d);
+    if (isKT(r)) { const fe = C.filter(x => x.type === 'memo' && x.when === '感触'); return fe.length ? `<div class="card"><h2>${esc(r)} <span class="mut" style="font-size:13px">${fmtDay(d)}</span></h2><div class="feel">${fe.map(x => `<b>${x.no}本目</b>　${esc(x.note)}`).join('<br>')}</div></div>` : ''; }
+    const sl = slOf(R, d, r), yr = C.filter(x => x.type === 'run' && yuRun(x, sl)); if (!yr.length) return '';
+    return `<div class="card"><h2>${esc(r)} <span class="mut" style="font-size:13px">${fmtDay(d)}・${yr[0].no}番目・${yr[0].lane || '?'}番レーン</span></h2><div class="feel">${[1, 2].map(a => { const x = yr.find(y => y.air === a); return x ? `${a}エア <span class="pill ${x.out}">${OUT[x.out]}</span>${cm[x.id] ? `（${CAUSE[cm[x.id]]}）` : ''}` : ''; }).filter(Boolean).join('<br>')}</div></div>`;
+  }).join('');
+  $('body').innerHTML = `<div class="card yu"><h2>★行真まとめ</h2><p class="mut" style="margin:0">公トレの感触と、試合での1エア・2エアの着地を日付順に並べています。</p></div>` + (h || '<p class="mut">まだありません</p>');
+}
+const imgCache = {};
+function loadImgs() { document.querySelectorAll('img[data-ph]').forEach(el => { const id = el.dataset.ph; if (imgCache[id]) { el.src = imgCache[id]; return; }
+  fetch(API + '?photo=' + encodeURIComponent(id)).then(r => r.json()).then(j => { if (j.ok) { imgCache[id] = 'data:image/jpeg;base64,' + j.b64; el.src = imgCache[id]; } else el.alt = '写真なし'; }).catch(() => el.alt = '読み込めません'); }); }
+function big(id) { const el = document.querySelector(`img[data-ph="${id}"]`); if (!el || !el.src) return; $('bigImg').src = el.src; $('bigCap').textContent = el.parentElement.textContent; $('big').showModal(); }
+load(); setInterval(load, 60000);
+</script>
+</body>
+</html>
