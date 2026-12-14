@@ -90,6 +90,11 @@ body.test header{background:#3b2f05}
 .chips.sub button{min-height:40px;font-size:15px;color:var(--mut)}
 .chips.sub button.on{color:#000}
 .chips.kt button{min-height:44px;font-size:16px}
+#causeBar{position:fixed;left:8px;right:8px;bottom:calc(58px + env(safe-area-inset-bottom));z-index:6;background:#1c1917;border:2px solid var(--mid);border-radius:12px;padding:6px 8px;box-shadow:0 -4px 16px #0008}
+#causeBar .cr{display:flex;align-items:center;gap:6px;margin-top:4px}
+#causeBar .cr b{flex:0 0 auto;font-size:13px;min-width:84px}
+#causeBar .cr button{flex:1;min-height:40px;white-space:nowrap;border:0;border-radius:8px;background:#475569;color:#fff;font-weight:800;font-size:14px}
+#causeBar .cr .x{flex:0 0 36px;background:none;color:var(--mut);font-size:18px}
 .chips.sub2::before{content:'詰まった理由 →';width:100%;font-size:13px;color:var(--mid);font-weight:700}
 .chips.sub2 button{border-color:var(--mid)}
 .tl{display:grid;gap:10px}
@@ -233,6 +238,7 @@ body.test header{background:#3b2f05}
   <button data-p="rev">振り返り</button>
 </nav>
 
+<div id="causeBar" style="display:none"></div>
 <div class="toast" id="toast"></div>
 
 <dialog id="sesDlg">
@@ -400,7 +406,7 @@ const setChip = (k, v) => document.querySelectorAll(`.chips[data-k=${k}] button`
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.p));
-  if (b.dataset.p === 'stat') { pull(); render(); }
+  if (b.dataset.p === 'stat') { pull(); render(); } else render();
   if (b.dataset.p === 'rev') openRev();
 });
 
@@ -578,6 +584,22 @@ function loadTL(root) {
     getImg(id).then(b => { if (b) el.src = 'data:image/jpeg;base64,' + b; else el.alt = '送信待ち'; }); });
 }
 function bigTL(id) { const el = document.querySelector(`img[data-ph="${id}"][src]`); if (!el) return; $('bigImg').src = el.src; const g = el.closest('.g'); $('bigCap').textContent = (g ? g.querySelector('.h').textContent : '') + ' ' + el.parentElement.textContent; $('bigDlg').showModal(); }
+
+// ---- 詰まった理由（試合中・任意）：type 'cause'、target＝その滑走記録のid、note＝snow/hole ----
+const CAUSE_B = { snow: '雪が柔らかい', hole: '穴の受け' };
+const CAUSE = { snow: '雪が柔らかくて', hole: '穴の受けに落ちて' }, CAUSE_S = { snow: '雪', hole: '穴' };
+const causeMap = C => { const m = {}; C.filter(r => r.type === 'cause').forEach(r => m[r.target] = r.note); return m; };
+function runCauseBar(C) {
+  const el = $('causeBar');
+  if (isKT(ses.round) || !$('p-run').classList.contains('on')) { el.style.display = 'none'; document.body.style.paddingBottom = ''; return; }
+  const cm = causeMap(C), hid = load('causeHide', []), ps = C.filter(r => r.type === 'run' && r.out === 'sink' && r.no >= nextNo - 1 && !cm[r.id] && !hid.includes(r.id)).slice(-2);
+  document.body.style.paddingBottom = ps.length ? (90 + 50 * ps.length + 24) + 'px' : '';
+  if (!ps.length) { el.style.display = 'none'; return; }
+  el.style.display = '';
+  el.innerHTML = `<div style="font-size:12px;color:var(--mid);font-weight:800">詰まった理由（任意・押さなくても進めます）</div>` + ps.map(r => `<div class="cr"><b>${r.no}人目 ${r.air}エア</b>${Object.keys(CAUSE).map(k => `<button onclick="setCause('${r.id}','${k}')">${CAUSE_B[k]}</button>`).join('')}<button class="x" onclick="hideCause('${r.id}')">×</button></div>`).join('');
+}
+function hideCause(id) { const h = load('causeHide', []); h.push(id); save('causeHide', h.slice(-50)); render(); }
+function setCause(id, k) { const r = all().find(x => x.id === id); if (!r) return; add({ type: 'cause', target: id, no: r.no, air: r.air, lane: r.lane, note: k }); toast(`${r.no}人目 ${r.air}エア：${CAUSE[k]}詰まった`); }
 
 // ---- start list ----
 const BUILTIN_SL = { '2026-12-12|予選1|男子': `1 22 WOODS Cooper AUS
@@ -841,7 +863,7 @@ function revDraw() {
   const slRec = R.filter(r => r.type === 'sl' && r.round === revRound).pop();
   const sl = parseSL(slRec ? slRec.note : (load('sl_' + [d, revRound, g].join('|'), null) ?? BUILTIN_SL[[d, revRound, g].join('|')] ?? ''));
   const nl = Math.max(ses.lanes || 3, ...R.map(r => +r.lane || 0));
-  const t0 = runs.length ? Math.min(...runs.map(r => r.ts)) : Infinity;
+  const t0 = runs.length ? Math.min(...runs.map(r => r.ts)) : Infinity, cmR = causeMap(R);
   let html = '';
   [1, 2].forEach(air => {
     const ms = R.filter(r => r.type === 'meas' && r.air === air);
@@ -872,7 +894,8 @@ function revDraw() {
       const firstBad = bad[0];
       const dtxt = deep ? `${DEP[deep][0]}${snows ? '・' + snows : ''}` : '深さ未測定';
       if (!lr.length) return `<div><span><b>${L}番</b>：${dtxt} → 滑走の記録なし</span></div>`;
-      return `<div><span><b>${L}番</b>：${dtxt} → ${bad.length ? `${firstBad.no}人目から詰まり始め、詰${lr.filter(r => r.out === 'sink').length}・埋${lr.filter(r => r.out === 'bury').length}／${lr.length}人` : `${lr.length}人 全員問題なし`}</span></div>`;
+      const cs = lr.filter(r => r.out === 'sink').map(r => cmR[r.id]).filter(Boolean), ctx = cs.length ? `（${Object.keys(CAUSE_S).map(k => cs.filter(x => x === k).length ? CAUSE_S[k] + cs.filter(x => x === k).length : '').filter(Boolean).join('・')}）` : '';
+      return `<div><span><b>${L}番</b>：${dtxt} → ${bad.length ? `${firstBad.no}人目から詰まり始め、詰${lr.filter(r => r.out === 'sink').length}${ctx}・埋${lr.filter(r => r.out === 'bury').length}／${lr.length}人` : `${lr.length}人 全員問題なし`}</span></div>`;
     }).join('');
     const yr = ar.filter(r => r.yu == 1 || (yn && +yn === r.no));
     html += `<div class="card"><h2 style="color:var(--tx);font-size:18px">${air}エア 着地</h2>
@@ -880,7 +903,7 @@ function revDraw() {
       ${yr.length ? `<p style="color:var(--yu);font-weight:800;margin:6px 0">★行真：${yr.map(r => `${r.no}番目 ${r.lane}番レーン ${OUT[r.out][0]}`).join('、')}</p>` : ''}
       <h2 style="margin-top:10px">選手の流れ（左から滑った順・●の色＝結果）</h2>
       <div style="overflow-x:auto;background:#0b1220;border-radius:10px;padding:6px">${st}</div>
-      <p class="mut" style="margin:4px 0 0"><span style="color:#16a34a">●</span>問題なし <span style="color:#f59e0b">●</span>詰まった <span style="color:#dc2626">●</span>埋まった <span style="color:#3b82f6">｜</span>整備 ★行真</p>
+      <p class="mut" style="margin:4px 0 0"><span style="color:#16a34a">●</span>問題なし <span style="color:#f59e0b">●</span>詰まった（雪＝雪が柔らかい・穴＝穴の受け） <span style="color:#dc2626">●</span>埋まった <span style="color:#3b82f6">｜</span>整備 ★行真</p>
       <h2 style="margin-top:10px">深さ（スコップ目盛）<span class="mut">${meas ? ` ${meas.when || hm(meas.ts)}` : ' 未測定'}</span></h2>
       ${meas ? landSVG(mk, false).svg : ''}</div>`;
   });
@@ -1064,12 +1087,13 @@ function desc(r) {
   if (r.type === 'photo') return `📷 写真 ${r.note}`;
   if (r.type === 'skip') return `${r.no}人目${N} ${r.air}エア 見てない`;
   if (r.type === 'meas') return `📏 ${r.air}エア 深さ ${marksOf(r).length}か所 ${r.when || ''}`;
+  if (r.type === 'cause') return `↳ ${r.no}人目${N} ${r.air}エア 詰まった理由：${CAUSE[r.note] || r.note}`;
   if (r.type === 'kt') return r.target === 'start' ? `⏱ 公トレ開始 ${hm(ktStartOf(r))}` : `他のレーン定期 ${+r.note ? r.note + '分ごと' : 'なし'}`;
   return '';
 }
 function line(r) {
   const c = r.type === 'run' ? OUT[r.out][1] : r.type === 'groom' ? 'b-groom' : 'b-gray';
-  const lab = r.type === 'run' ? OUT[r.out][0] : r.type === 'groom' ? '整備' : r.type === 'meas' ? '測定' : r.type === 'photo' ? '写真' : r.type === 'skip' ? '見てない' : r.type === 'kt' ? '公トレ' : r.when === '感触' ? '感触' : 'メモ';
+  const lab = r.type === 'run' ? OUT[r.out][0] : r.type === 'groom' ? '整備' : r.type === 'meas' ? '測定' : r.type === 'photo' ? '写真' : r.type === 'skip' ? '見てない' : r.type === 'kt' ? '公トレ' : r.type === 'cause' ? '理由' : r.when === '感触' ? '感触' : 'メモ';
   return `<div><span class="t">${hm(r.ts)}</span><span class="pill ${c}">${lab}</span><span style="flex:1${r.yu == 1 ? ';color:var(--yu)' : ''}">${desc(r)}</span><span class="mut">${r.who || ''}</span></div>`;
 }
 function airBlock(air, C, A) {
@@ -1119,7 +1143,7 @@ function render() {
   $('st1').innerHTML = b1.html; $('st2').innerHTML = b2.html;
   const al = [b1.b5 >= 2 ? `1エアで直近5人中${b1.b5}人埋まり` : '', b2.b5 >= 2 ? `2エアで直近5人中${b2.b5}人埋まり` : ''].filter(Boolean);
   $('alertBox').innerHTML = al.length ? `<div class="alert">⚠ ${al.join('<br>')}</div>` : '';
-  paintPhotos(C);
+  paintPhotos(C); runCauseBar(C);
   if (isKT(ses.round)) { ktPaint(); $('ktTL').innerHTML = `<h2>公トレの流れ（新しい順）</h2>${ktTimeline(C, true)}`; loadTL($('ktTL')); }
 }
 function toast(t) { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 1600); }
