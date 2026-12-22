@@ -90,7 +90,7 @@ body {
 	z-index: 1;
 }
 		</style>
-		<script>(function(){var A=window.AudioContext||window.webkitAudioContext;if(!A)return;var all=[];var P=function(o){var c=o===undefined?new A():new A(o);all.push(c);return c;};P.prototype=A.prototype;window.AudioContext=P;window.webkitAudioContext=P;document.addEventListener('visibilitychange',function(){all.forEach(function(c){if(document.hidden){if(c.state==='running')c.suspend().catch(function(){});}else if(c.state==='suspended')c.resume().catch(function(){});});});})();</script>
+		<script>(function(){var A=window.AudioContext||window.webkitAudioContext;if(!A)return;var all=[];var P=function(o){var c=o===undefined?new A():new A(o);all.push(c);return c;};P.prototype=A.prototype;window.AudioContext=P;window.webkitAudioContext=P;document.addEventListener('visibilitychange',function(){all.forEach(function(c){if(document.hidden){if(c.state==='running')c.suspend().catch(function(){});}else if(c.state==='suspended')c.resume().catch(function(){});});});})();</script><script>(function(){if(!window.AudioWorklet)return;var o=AudioWorklet.prototype.addModule;function src(){class P extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'reset',defaultValue:0,minValue:0,maxValue:1,automationRate:'k-rate'}];}constructor(){super();this.position=0;this.n=0;}process(inputs,outputs,parameters){if(parameters['reset'][0]>0){this.position=0;}if(inputs.length>0&&inputs[0].length>0){this.position+=inputs[0][0].length;if(++this.n>=8){this.n=0;this.port.postMessage({type:'position',data:this.position});}}return true;}}registerProcessor('godot-position-reporting-processor',P);}AudioWorklet.prototype.addModule=function(u,opt){var self=this;if(String(u).indexOf('position.worklet')<0)return o.call(self,u,opt);var b;try{b=URL.createObjectURL(new Blob(['('+src.toString()+')()'],{type:'text/javascript'}));}catch(e){return o.call(self,u,opt);}var pr;try{pr=o.call(self,b,opt);}catch(e){return o.call(self,u,opt);}return pr.catch(function(){return o.call(self,u,opt);});};})();</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -109,7 +109,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":4510396,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":4823020,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
