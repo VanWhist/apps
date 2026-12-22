@@ -90,7 +90,7 @@ body {
 	z-index: 1;
 }
 		</style>
-		
+		<script>(function(){var A=window.AudioContext||window.webkitAudioContext;if(!A)return;var all=[];var P=function(o){var c=o===undefined?new A():new A(o);all.push(c);return c;};P.prototype=A.prototype;window.AudioContext=P;window.webkitAudioContext=P;document.addEventListener('visibilitychange',function(){all.forEach(function(c){if(document.hidden){if(c.state==='running')c.suspend().catch(function(){});}else if(c.state==='suspended')c.resume().catch(function(){});});});})();</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -109,7 +109,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":4187948,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":4510396,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
